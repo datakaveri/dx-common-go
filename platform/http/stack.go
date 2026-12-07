@@ -82,7 +82,9 @@ func DefaultCORS() CORSConfig {
 	return CORSConfig{
 		AllowedOrigins: []string{"*"},
 		AllowedMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders: []string{"Accept", "Authorization", "Content-Type", "X-Request-ID"},
+		// Browsers preflight non-standard headers and block any not listed:
+		// Idempotency-Key (checkout retries) and did (delegation, appid.HeaderDID).
+		AllowedHeaders: []string{"Accept", "Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key", "did"},
 		MaxAge:         86400,
 	}
 }

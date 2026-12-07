@@ -3,6 +3,7 @@ package httpx_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +97,13 @@ func TestCORSHeadersAndPreflight(t *testing.T) {
 		}
 		if got := w.Header().Get("Access-Control-Allow-Methods"); got == "" {
 			t.Error("preflight carried no Access-Control-Allow-Methods")
+		}
+		// A header missing here is blocked by the browser before the request is sent.
+		allowed := w.Header().Get("Access-Control-Allow-Headers")
+		for _, h := range []string{"Idempotency-Key", "did"} {
+			if !strings.Contains(allowed, h) {
+				t.Errorf("Access-Control-Allow-Headers = %q, want it to include %s", allowed, h)
+			}
 		}
 	})
 
