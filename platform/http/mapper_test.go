@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"go.uber.org/zap"
-
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
 )
@@ -57,7 +55,6 @@ func TestRouterSpecMappersReachHandlers(t *testing.T) {
 	r := NewRouter(RouterSpec{
 		Base:    "/",
 		Health:  health.New(),
-		Logger:  zap.NewNop(),
 		Mappers: []ErrorMapper{notFoundMapper},
 		Auth:    AuthSpec{Authenticate: authAs("u-1")},
 	}, Routes("", GET("/thing", Handle(h))))
@@ -88,7 +85,6 @@ func TestRouterMappersApplyToVoidAndRaw(t *testing.T) {
 	r := NewRouter(RouterSpec{
 		Base:    "/",
 		Health:  health.New(),
-		Logger:  zap.NewNop(),
 		Mappers: []ErrorMapper{notFoundMapper},
 		Auth:    AuthSpec{Authenticate: authAs("u-1")},
 	}, Routes("",
@@ -123,7 +119,6 @@ func TestPerHandlerMappersWinOverRouterMappers(t *testing.T) {
 	r := NewRouter(RouterSpec{
 		Base:    "/",
 		Health:  health.New(),
-		Logger:  zap.NewNop(),
 		Mappers: []ErrorMapper{notFoundMapper},
 		Auth:    AuthSpec{Authenticate: authAs("u-1")},
 	}, Routes("", GET("/thing", Handle(h, WithMappers(specific)))))
@@ -146,7 +141,6 @@ func TestUnmappedErrorStillGeneric500(t *testing.T) {
 	r := NewRouter(RouterSpec{
 		Base:    "/",
 		Health:  health.New(),
-		Logger:  zap.NewNop(),
 		Mappers: []ErrorMapper{notFoundMapper},
 		Auth:    AuthSpec{Authenticate: authAs("u-1")},
 	}, Routes("", GET("/thing", Handle(h))))

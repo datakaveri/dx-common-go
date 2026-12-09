@@ -1,12 +1,15 @@
 package httpx
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
+
+	"github.com/datakaveri/dx-common-go/logging"
 
 	"github.com/datakaveri/dx-common-go/platform/errors"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
@@ -104,7 +107,16 @@ type RouterSpec struct {
 	Mappers []ErrorMapper
 	// Middleware runs on every request, after the platform's own stack.
 	Middleware []func(http.Handler) http.Handler
-	Logger     *zap.Logger
+
+	// Logger receives the router's own lines: the request line, 5xx causes,
+	// recovered panics, unmatched routes and role denials. Leave it nil: the
+	// router then logs to the platform logger that bootstrap installs
+	// (slog.Default, which is App.Logger).
+	//
+	// Deprecated: a non-nil *zap.Logger still works, through the bridge, so
+	// services that set it keep compiling. It becomes an optional
+	// *slog.Logger once no service sets a zap logger here (roadmap Phase 5).
+	Logger *zap.Logger
 
 	// Timeout bounds a non-streaming request. Zero selects DefaultTimeout;
 	// NEGATIVE disables it. Routes marked Streaming() are exempt either way —
@@ -150,9 +162,7 @@ var chiPathValue PathValueFunc = func(req *http.Request, name string) string {
 // observability default that must be asked for is an observability default
 // that will be forgotten.
 func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
-	if spec.Logger == nil {
-		spec.Logger = zap.NewNop()
-	}
+	log := logging.ToSlog(spec.Logger)
 	r := chi.NewRouter()
 
 	// A service's own error shape, when it has one. Ahead of recovery only so
@@ -163,7 +173,7 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 
 	// Recovery FIRST, so it wraps every other middleware and every handler. A
 	// panic in a later middleware is just as fatal as one in a handler.
-	r.Use(recoverPanics(spec.Logger))
+	r.Use(recoverPanics(log))
 
 	// The router backend reports path parameters, carried on each request's
 	// context rather than a process-global, so nothing else in the platform
@@ -184,7 +194,7 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 	if spec.CORS != nil {
 		cors = *spec.CORS
 	}
-	for _, mw := range globalStack(spec.Logger, cors) {
+	for _, mw := range globalStack(log, cors) {
 		r.Use(mw)
 	}
 
@@ -214,8 +224,8 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 	// single most expensive minute in debugging a new client. Say which it is,
 	// in the log and in the body, and answer in the platform's error shape so
 	// a client parses one format rather than two.
-	r.NotFound(noRouteHandler(spec.Logger))
-	r.MethodNotAllowed(methodNotAllowedHandler(spec.Logger))
+	r.NotFound(noRouteHandler(log))
+	r.MethodNotAllowed(methodNotAllowedHandler(log))
 
 	timeout := resolveTimeout(spec.Timeout)
 
@@ -310,7 +320,7 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 					continue
 				}
 				if len(rt.Roles) > 0 {
-					h = requireRoles(h, rt.Roles, spec.Mappers, spec.Logger)
+					h = requireRoles(h, rt.Roles, spec.Mappers, log)
 				} else if !spec.Auth.AllowAnonymous {
 					// Enforce a verified subject at the ROUTE, not by relying on
 					// the handler's request type embedding Actor. Otherwise a
@@ -318,7 +328,7 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 					// one taking httpx.None — is silently public despite sitting
 					// in the protected group. That is precisely the "public by
 					// accident" mistake nobody catches in review.
-					h = requireSubject(h, spec.Mappers, spec.Logger)
+					h = requireSubject(h, spec.Mappers, log)
 				}
 				pr.Method(rt.Method, rt.Path, perRoute(h, rt.Stream, timeout))
 			}
@@ -426,14 +436,11 @@ func route(method, path string, h http.HandlerFunc, opts []RouteOption) Route {
 // is either a client pointed at the wrong version/prefix or a route that was
 // meant to be registered and is not. Both deserve to be visible without
 // turning on debug.
-func noRouteHandler(log *zap.Logger) http.HandlerFunc {
+func noRouteHandler(log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if log != nil {
-			log.Warn("no route matched — the path is not registered on this service",
-				zap.String("method", r.Method),
-				zap.String("path", r.URL.Path),
-				zap.String("request_id", RequestIDFrom(r.Context())))
-		}
+		log.WarnContext(r.Context(), "no route matched — the path is not registered on this service",
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path))
 		respondProblem(w, markNoRoute(r), ToProblem(errors.NotFound(
 			"no endpoint is registered for "+r.Method+" "+r.URL.Path), nil))
 	}
@@ -442,14 +449,11 @@ func noRouteHandler(log *zap.Logger) http.HandlerFunc {
 // methodNotAllowedHandler answers a request whose path exists under a
 // different method. Distinguished from the no-route case because the fix is
 // different: the caller has the right URL and the wrong verb.
-func methodNotAllowedHandler(log *zap.Logger) http.HandlerFunc {
+func methodNotAllowedHandler(log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if log != nil {
-			log.Warn("method not allowed — the path is registered under a different method",
-				zap.String("method", r.Method),
-				zap.String("path", r.URL.Path),
-				zap.String("request_id", RequestIDFrom(r.Context())))
-		}
+		log.WarnContext(r.Context(), "method not allowed — the path is registered under a different method",
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path))
 		p := ToProblem(errors.Validation(
 			r.Method+" is not allowed on "+r.URL.Path), nil)
 		p.Status = http.StatusMethodNotAllowed

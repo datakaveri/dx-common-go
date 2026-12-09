@@ -11,21 +11,21 @@ go build ./...
 
 ## `minimal-service`
 
-The canonical service wiring, top to bottom, in one `main.go`. It is deliberately
-tiny (one table, one endpoint) so it reads as a template you copy-and-rename, not a
-service you study. It exercises the whole framework path in order:
+The canonical service wiring in one `main.go`. It is deliberately tiny (one table, one endpoint, one background
+worker) so it reads as a template you copy and rename, not a service you study.
+
+It imports only the standard library and `dx-common-go`'s `platform/` packages. No logging, router or database
+driver package appears in it: those are the SDK's to choose and to change.
 
 | Step | Package | What it shows |
 |------|---------|---------------|
-| Config | `config.LoadService[Config]` | file + env + defaults; reuse `dxclient.Config`, don't redeclare |
-| Observability | `observability.Init` | OTel SDK lifecycle; no-op without an endpoint |
-| Migrations | `database/postgres/migrate` | embedded `NNNN_*.up/.down.sql`, per-service history table |
-| Pool + tracers | `database/postgres/client` | `NewPool(WithTracers(otelpgx, SlowQueryTracer))` — covers DSL/sqlc/raw |
-| Repository | `database/postgres/repository` | embed `Base[R]`, options-based `New`, domain methods only |
-| Outbox + scheduler | `messaging/outbox`, `scheduler` | durable at-least-once events; `WithSingleton` advisory lock |
-| Middleware | `middleware.Standard(WithTracing())` | RequestID, Logger, CORS, tracing, timeout, recover |
-| Health | `health` | `/healthz/live` + `/healthz/ready` with a pgx checker |
-| Serve | `httpserver` | graceful drain on SIGINT/SIGTERM |
+| Boot order | `platform/bootstrap` | `Run(Spec)`: config → logger → telemetry → migrations → pool → `Wire` → serve → ordered shutdown |
+| Config | `platform/config` | embed `config.Base`; unprefixed env overrides (`LOG_LEVEL`, `POSTGRES_DSN`) |
+| Logging | `log/slog` + `platform/observability/log` | `app.Logger`, `*Context` methods, `dxlog.Err`; correlation comes from the context |
+| Migrations | `bootstrap.Migrations` | embedded `NNNN_*.up/.down.sql`, per-service history table |
+| Repository | `platform/database/sql` | `NewRepo[T]`, projection from `db` tags, `All().Order(...).Find(ctx)` |
+| HTTP | `platform/http` | `Handle(func(ctx, Req) (Res, error))`, `NewRouter`, `Public()` routes, health probes |
+| Worker | `app.Background` | supervised, restarted on failure, stopped after the server drains |
 
 ### Run it
 
@@ -33,12 +33,9 @@ Needs a reachable Postgres (the default DSN targets `localhost:5432`).
 
 ```bash
 cd examples/minimal-service
-DX_POSTGRES_DSN="postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" \
-  go run .
+POSTGRES_DSN="postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" go run .
 # GET http://localhost:8080/widgets
 # GET http://localhost:8080/healthz/ready
 ```
 
-Every config key has a `DX_`-prefixed env override (`DX_SERVER_PORT`,
-`DX_SCHEMA_MODE`, `DX_OTEL_ENDPOINT`, `DX_POSTGRES_DSN`). Point `DX_OTEL_ENDPOINT`
-at an OTLP/gRPC collector to see spans across HTTP → Postgres.
+At a terminal the log is the console format; set `LOG_FORMAT=json` to see the lines a container writes.

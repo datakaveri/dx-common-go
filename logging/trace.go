@@ -15,6 +15,9 @@ import (
 // single query that turns an alert into the exact failing request is
 // `trace_id: <id>`. It reads OTel's span context, so it is a no-op cost when
 // tracing is off — the returned nil adds no fields.
+//
+// Deprecated: the platform pipeline adds trace_id and span_id to every line
+// logged with a *slog.Logger *Context method; nothing needs to add them.
 func TraceFields(ctx context.Context) []zap.Field {
 	sc := trace.SpanContextFromContext(ctx)
 	if !sc.IsValid() {

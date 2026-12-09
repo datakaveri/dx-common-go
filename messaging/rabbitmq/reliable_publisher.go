@@ -11,6 +11,8 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
+
+	"github.com/datakaveri/dx-common-go/logging"
 )
 
 // PublisherConfig configures a ReliablePublisher.
@@ -66,9 +68,7 @@ func NewReliablePublisher(cfg PublisherConfig) (*ReliablePublisher, error) {
 		return nil, errors.New("rabbitmq publisher: URL is required")
 	}
 	logger := cfg.Logger
-	if logger == nil {
-		logger = zap.NewNop()
-	}
+	logger = logging.AsZap(logger) // nil: the platform logger
 	p := &ReliablePublisher{cfg: cfg, logger: logger, stop: make(chan struct{})}
 	if err := p.dial(); err != nil {
 		logger.Warn("publisher initial dial failed; reconnecting in the background", zap.Error(err))

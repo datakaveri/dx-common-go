@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"go.uber.org/zap"
+
+	"github.com/datakaveri/dx-common-go/logging"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // This file is one of only two places in the platform allowed to import pgx
@@ -23,9 +26,12 @@ import (
 // succeeds silently, so without this the failure surfaces on the first request
 // instead of at boot, where it belongs.
 func Open(ctx context.Context, cfg Config, opts ...Option) (DB, error) {
-	o := &openOptions{logger: zap.NewNop()}
+	o := &openOptions{}
 	for _, f := range opts {
 		f(o)
+	}
+	if o.logger == nil {
+		o.logger = slog.Default()
 	}
 
 	pcfg, err := pgxpool.ParseConfig(cfg.DSN)
@@ -94,14 +100,21 @@ func Open(ctx context.Context, cfg Config, opts ...Option) (DB, error) {
 
 type openOptions struct {
 	tracers []pgx.QueryTracer
-	logger  *zap.Logger
+	logger  *slog.Logger // nil: the platform logger
 }
 
 // Option configures Open.
 type Option func(*openOptions)
 
-// WithLogger sets the logger used by the slow-query tracer.
-func WithLogger(l *zap.Logger) Option { return func(o *openOptions) { o.logger = l } }
+// WithLogger sets the logger the slow-query tracer writes to. Without it the
+// tracer logs to the platform logger that bootstrap installs (slog.Default),
+// which is what a service wants: leave it out.
+//
+// It takes a *slog.Logger. Until roadmap Phase 5 it also takes a *zap.Logger,
+// so services that pass one keep compiling.
+func WithLogger[L logging.Compat](l L) Option {
+	return func(o *openOptions) { o.logger = logging.ToSlog(l) }
+}
 
 // WithTracer installs a driver query tracer. Reach it through
 // platform/database/sql/pgx.Tracer, so that installing one is an explicit,
@@ -264,7 +277,7 @@ func (r row) Scan(dest ...any) error { return MapError(r.Row.Scan(dest...)) }
 // slowQueryTracer logs queries exceeding a threshold.
 type slowQueryTracer struct {
 	threshold time.Duration
-	logger    *zap.Logger
+	logger    *slog.Logger
 }
 
 type traceKey struct{}
@@ -279,10 +292,12 @@ func (t *slowQueryTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data p
 		return
 	}
 	if d := time.Since(start); d >= t.threshold {
-		t.logger.Warn("slow query",
-			zap.Duration("took", d),
-			zap.String("sql", truncate(data.CommandTag.String(), 200)),
-			zap.Error(data.Err))
+		// ctx is the query's own context, so the line carries the request_id
+		// (or task, or event) of whatever ran the query.
+		t.logger.WarnContext(ctx, "slow query",
+			slog.Duration("took", d),
+			slog.String("sql", truncate(data.CommandTag.String(), 200)),
+			dxlog.Err(data.Err))
 	}
 }
 

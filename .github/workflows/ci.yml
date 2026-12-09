@@ -15,7 +15,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          # One source of truth for the Go version: go.mod. A pinned version
+          # here drifted to 1.25 while go.mod said 1.26.
+          go-version-file: go.mod
           cache: true
       - name: Build
         run: go build ./...
@@ -35,13 +37,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version-file: go.mod
           cache: true
       - name: golangci-lint
         # action v7+ is required for the v2 config format .golangci.yml uses.
         uses: golangci/golangci-lint-action@v7
         with:
-          version: v2.12.2
+          # v2.15+ reads the export data of the Go version go.mod asks for;
+          # v2.12 fails every package with a typecheck error.
+          version: v2.15.0
           args: --timeout=5m
 
   # The examples/ module is a separate Go module (its own go.mod), so the
@@ -55,12 +59,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version-file: examples/go.mod
           cache: true
       - name: Build + vet examples module
         working-directory: examples
+        # -o /dev/null: with one main package, go build writes a binary
+        # named after it, which collides with the minimal-service directory.
         run: |
-          go build ./...
+          go build -o /dev/null ./...
           go vet ./...
 
   # The apis module (shared gRPC contracts) is also its own Go module, so it
@@ -71,7 +77,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.25"
+          go-version-file: apis/go.mod
           cache: true
       - name: Build + vet + test apis module
         working-directory: apis

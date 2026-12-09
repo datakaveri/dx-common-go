@@ -7,8 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	"go.uber.org/zap"
-
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
 )
 
@@ -33,7 +31,6 @@ func TestRouterSpecProblemWriterRendersEveryError(t *testing.T) {
 	r := NewRouter(RouterSpec{
 		Base:          "/",
 		Health:        health.New(),
-		Logger:        zap.NewNop(),
 		Mappers:       []ErrorMapper{notFoundMapper},
 		ProblemWriter: writer,
 		Auth:          AuthSpec{Authenticate: authAs("u-1")},

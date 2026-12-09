@@ -7,8 +7,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"go.uber.org/zap"
-
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
 )
 
@@ -23,7 +21,6 @@ func TestNoneResponseOmitsResult(t *testing.T) {
 	r := NewRouter(RouterSpec{
 		Base:   "/",
 		Health: health.New(),
-		Logger: zap.NewNop(),
 		Auth:   AuthSpec{Authenticate: authAs("u-1")},
 	}, Routes("", POST("/ack", Handle(h, WithURNs(URNSpace("test")),
 		WithMessage("Bookmarked", "thing bookmarked")))))
@@ -53,7 +50,6 @@ func TestCreatedNoneOmitsResult(t *testing.T) {
 	r := NewRouter(RouterSpec{
 		Base:   "/",
 		Health: health.New(),
-		Logger: zap.NewNop(),
 		Auth:   AuthSpec{Authenticate: authAs("u-1")},
 	}, Routes("", POST("/join", Handle(h, WithURNs(URNSpace("test")),
 		WithMessage("Joined", "")))))
@@ -85,7 +81,6 @@ func TestNonEmptyResultStillRendered(t *testing.T) {
 	r := NewRouter(RouterSpec{
 		Base:   "/",
 		Health: health.New(),
-		Logger: zap.NewNop(),
 		Auth:   AuthSpec{Authenticate: authAs("u-1")},
 	}, Routes("", GET("/empty", Handle(h, WithURNs(URNSpace("test"))))))
 

@@ -9,6 +9,8 @@ import (
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"go.uber.org/zap"
+
+	"github.com/datakaveri/dx-common-go/logging"
 )
 
 // Delivery is re-exported so handlers need not import amqp directly.
@@ -81,9 +83,7 @@ type ConsumerRunner struct {
 // NewConsumerRunner constructs a runner. No network IO until Run is called.
 func NewConsumerRunner(cfg ConsumerConfig) *ConsumerRunner {
 	logger := cfg.Logger
-	if logger == nil {
-		logger = zap.NewNop()
-	}
+	logger = logging.AsZap(logger) // nil: the platform logger
 	return &ConsumerRunner{cfg: cfg, logger: logger, attempts: make(map[string]int), done: make(chan struct{})}
 }
 

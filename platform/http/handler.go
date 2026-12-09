@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"reflect"
 
-	"go.uber.org/zap"
-
 	"github.com/datakaveri/dx-common-go/logging"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 	"github.com/datakaveri/dx-common-go/platform/paging"
 )
 
@@ -30,7 +30,7 @@ type Accepted[T any] struct{ Value T }
 type options struct {
 	urns    URNSpace
 	mappers []ErrorMapper
-	log     *zap.Logger
+	log     *slog.Logger // nil: the router's logger, else the platform logger
 	title   string
 	detail  string
 	headers map[string]string
@@ -47,8 +47,27 @@ func WithMappers(m ...ErrorMapper) Option {
 	return func(o *options) { o.mappers = append(o.mappers, m...) }
 }
 
-// WithLogger sets the logger used for unclassified errors.
-func WithLogger(l *zap.Logger) Option { return func(o *options) { o.log = l } }
+// WithLogger sets the logger this handler's failures are written to. Without
+// it they go to the router's logger (RouterSpec.Logger), and without that to
+// the platform logger, which is what a service wants: leave it unset.
+//
+// It takes a *slog.Logger. Until roadmap Phase 5 it also takes a *zap.Logger,
+// so services that pass one keep compiling.
+func WithLogger[L logging.Compat](l L) Option {
+	return func(o *options) { o.log = logging.ToSlog(l) }
+}
+
+// logger returns the logger for a failure on r: the handler's own, else its
+// router's, else the platform logger.
+func (o *options) logger(r *http.Request) *slog.Logger {
+	if o.log != nil {
+		return o.log
+	}
+	if l := routerLogger(r); l != nil {
+		return l
+	}
+	return slog.Default()
+}
 
 // WithMessage sets the envelope's title and detail for a successful response.
 func WithMessage(title, detail string) Option {
@@ -71,7 +90,7 @@ func WithResponseHeaders(h map[string]string) Option {
 }
 
 func resolve(opts []Option) *options {
-	o := &options{title: "Success", log: zap.NewNop()}
+	o := &options{title: "Success"}
 	for _, f := range opts {
 		f(o)
 	}
@@ -115,7 +134,7 @@ func handle[Req, Res any](h Handler[Req, Res], opts ...Option) http.HandlerFunc 
 			writeError(w, r, err, o)
 			return
 		}
-		writeResult(w, res, o)
+		writeResult(w, r, res, o)
 	}
 }
 
@@ -165,8 +184,8 @@ func HandleRaw[Req any](h func(context.Context, Req) (Response, error), opts ...
 		if err := res.Write(w, r); err != nil && !IsClientGone(err) {
 			// Headers are already sent by this point, so the only honest thing
 			// left is to record it.
-			o.log.Error("writing raw response failed",
-				zap.String("path", r.URL.Path), zap.Error(err))
+			o.logger(r).ErrorContext(r.Context(), "writing raw response failed",
+				slog.String("path", r.URL.Path), dxlog.Err(err))
 		}
 	}
 }
@@ -229,7 +248,7 @@ func NotModified(etag string) Response {
 
 // ── rendering ──────────────────────────────────────────────────────────────
 
-func writeResult[Res any](w http.ResponseWriter, res Res, o *options) {
+func writeResult[Res any](w http.ResponseWriter, r *http.Request, res Res, o *options) {
 	status := http.StatusOK
 	urn := o.urns.Success()
 	var body any = res
@@ -240,7 +259,7 @@ func writeResult[Res any](w http.ResponseWriter, res Res, o *options) {
 		// A Handle handler that returned a Response: honour it rather than
 		// wrapping a writer in an envelope.
 		if err := v.Write(w, nil); err != nil && !IsClientGone(err) {
-			o.log.Error("writing response failed", zap.Error(err))
+			o.logger(r).ErrorContext(r.Context(), "writing response failed", dxlog.Err(err))
 		}
 		return
 	case nil:
@@ -289,8 +308,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error, o *options) {
 	if IsClientGone(err) {
 		// The socket is closed. Writing is pointless and logging at error level
 		// turns ordinary client behaviour into noise.
-		o.log.Debug("client disconnected before the response",
-			zap.String("path", r.URL.Path))
+		o.logger(r).DebugContext(r.Context(), "client disconnected before the response",
+			slog.String("path", r.URL.Path))
 		return
 	}
 
@@ -305,7 +324,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error, o *options) {
 
 	p := ToProblem(err, mappers)
 	if p.Status >= http.StatusInternalServerError {
-		logFailure(r, p.Status, err, o.log)
+		logFailure(r, p.Status, err, o.logger(r))
 	}
 
 	respondProblem(w, r, p)
@@ -408,18 +427,16 @@ func embedsOptionalActor(t reflect.Type) bool {
 // No stack trace either way: the platform logger attaches stacks only to
 // panics (see bootstrap), and for an error returned up the call chain the
 // cause chain is the useful part.
-func logFailure(r *http.Request, status int, err error, fallback *zap.Logger) {
-	log := logging.FromOr(r.Context(), fallback)
-	fields := append([]zap.Field{
-		zap.String("method", r.Method),
-		zap.String("path", r.URL.Path),
-		zap.Int("status", status),
-	}, logging.ErrorFields(err)...)
-	if transientStatus(status) || logging.IsDependencyFailure(err) {
-		log.Warn("request failed", fields...)
-		return
+func logFailure(r *http.Request, status int, err error, log *slog.Logger) {
+	level := slog.LevelError
+	if transientStatus(status) || dxlog.IsDependencyFailure(err) {
+		level = slog.LevelWarn
 	}
-	log.Error("request failed", fields...)
+	log.LogAttrs(r.Context(), level, "request failed",
+		slog.String("method", r.Method),
+		slog.String("path", r.URL.Path),
+		slog.Int("status", status),
+		dxlog.Err(err))
 }
 
 // transientStatus is a 5xx that says "a dependency is down or slow; try

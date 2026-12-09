@@ -5,9 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
-
-	"go.uber.org/zap"
 
 	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
 	"github.com/datakaveri/dx-common-go/platform/events"
@@ -15,7 +14,7 @@ import (
 
 // testBus is enough of a Bus to exercise dispatch, which touches only the
 // logger. Open would need a live broker.
-func testBus() *Bus { return &Bus{log: zap.NewNop()} }
+func testBus() *Bus { return &Bus{log: slog.New(slog.DiscardHandler)} }
 
 func delivery(t *testing.T, e events.Event) dxmq.Delivery {
 	t.Helper()

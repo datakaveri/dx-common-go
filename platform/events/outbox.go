@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -226,26 +227,23 @@ type Dispatcher struct {
 	kick   chan struct{}
 }
 
-// Logger is the narrow logging surface this package needs, so events does not
-// force a logger choice on its consumers.
+// Logger is the logging surface the dispatcher needs. *slog.Logger satisfies
+// it, and is what a service passes; the interface exists so a test can count
+// calls without a log pipeline.
 type Logger interface {
 	Warn(msg string, keysAndValues ...any)
 	Error(msg string, keysAndValues ...any)
 }
 
-// nopLogger is used when none is supplied.
-type nopLogger struct{}
-
-func (nopLogger) Warn(string, ...any)  {}
-func (nopLogger) Error(string, ...any) {}
-
-// NewDispatcher builds a dispatcher. batch bounds one drain pass.
+// NewDispatcher builds a dispatcher. batch bounds one drain pass. A nil log
+// means the platform logger that bootstrap installs (slog.Default): a failed
+// publish is never silent.
 func NewDispatcher(o *Outbox, b Bus, batch int, log Logger) *Dispatcher {
 	if batch <= 0 {
 		batch = 100
 	}
 	if log == nil {
-		log = nopLogger{}
+		log = slog.Default()
 	}
 	return &Dispatcher{outbox: o, bus: b, batch: batch, log: log, kick: make(chan struct{}, 1)}
 }
@@ -281,7 +279,7 @@ func (d *Dispatcher) Run(ctx context.Context, interval time.Duration) error {
 		for {
 			n, err := d.drain(ctx)
 			if err != nil {
-				d.log.Error("outbox drain failed", "err", err)
+				d.log.Error("outbox drain failed", "error", err)
 				break
 			}
 			if n < d.batch {
@@ -302,7 +300,7 @@ func (d *Dispatcher) drain(ctx context.Context) (int, error) {
 			// Left unsent deliberately: the attempt counter was already bumped
 			// by claim, and the next pass retries it. Marking it sent here
 			// would lose the event.
-			d.log.Warn("outbox publish failed; will retry", "id", p.id, "topic", p.topic, "err", err)
+			d.log.Warn("outbox publish failed; will retry", "id", p.id, "topic", p.topic, "error", err)
 			continue
 		}
 		if err := d.outbox.markSent(ctx, p.id, p.token); err != nil {
@@ -317,7 +315,7 @@ func (d *Dispatcher) drain(ctx context.Context) (int, error) {
 			}
 			// Published but not marked: the next pass republishes it. Same
 			// at-least-once contract.
-			d.log.Error("outbox published but not marked sent", "id", p.id, "err", err)
+			d.log.Error("outbox published but not marked sent", "id", p.id, "error", err)
 		}
 	}
 	return len(rows), nil

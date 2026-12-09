@@ -6,6 +6,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/datakaveri/dx-common-go/logging"
 	"github.com/datakaveri/dx-common-go/scheduler"
 )
 
@@ -46,9 +47,7 @@ func WithBatchSize(n int) DispatcherOption {
 
 // NewDispatcher constructs a Dispatcher. No network/DB IO happens until Run.
 func NewDispatcher(store Store, publish Publish, logger *zap.Logger, opts ...DispatcherOption) *Dispatcher {
-	if logger == nil {
-		logger = zap.NewNop()
-	}
+	logger = logging.AsZap(logger) // nil: the platform logger
 	d := &Dispatcher{
 		store:    store,
 		publish:  publish,

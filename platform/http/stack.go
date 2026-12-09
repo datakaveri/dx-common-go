@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"context"
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -11,10 +12,8 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
 
-	"github.com/datakaveri/dx-common-go/logging"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
 	"github.com/datakaveri/dx-common-go/transport/clientip"
 )
@@ -93,7 +92,7 @@ func DefaultCORS() CORSConfig {
 //
 // Recovery is installed by NewRouter BEFORE this, so a panic in any of these
 // is caught too.
-func globalStack(log *zap.Logger, cors CORSConfig) []func(http.Handler) http.Handler {
+func globalStack(log *slog.Logger, cors CORSConfig) []func(http.Handler) http.Handler {
 	return []func(http.Handler) http.Handler{
 		// Tracing outermost of the observability group, so the span covers the
 		// whole request including the time spent in the rest of the stack.
@@ -111,13 +110,12 @@ func globalStack(log *zap.Logger, cors CORSConfig) []func(http.Handler) http.Han
 		// trustworthy to fall back to. Swap these two and transport/clientip's
 		// fallback silently becomes attacker-controlled (ROADMAP P1-4).
 		clientip.Capture,
-		// A request-scoped logger, bound to the request id and trace/span ids,
-		// stamped onto the context so a handler logging via logging.From(ctx)
-		// gets a line that joins the request and its trace without threading a
-		// logger through every signature. After tracing and requestID above so
-		// both ids are present; before requestLogger so its own line is not the
-		// only correlated one.
-		contextLogger(log),
+		// The request id goes onto the context as a log correlation
+		// attribute, so every line logged under this request — by the
+		// platform or by the service, with any *Context method — carries it.
+		// The trace and span ids need no step: the log pipeline reads them
+		// from the span otelhttp started above.
+		correlate(log),
 		// RealIP rewrites RemoteAddr from X-Forwarded-For / X-Real-IP. Every
 		// service here sits behind the gateway, so without it the request log
 		// records the gateway's address for every caller.
@@ -206,7 +204,7 @@ func RequestIDFrom(ctx context.Context) string {
 //
 // Health probes and /metrics are logged at DEBUG: kubelet and Prometheus call
 // them every few seconds, and at INFO they bury every real request.
-func requestLogger(log *zap.Logger) func(http.Handler) http.Handler {
+func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -215,30 +213,29 @@ func requestLogger(log *zap.Logger) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), requestFactsKey{}, facts)))
 
-			level := zapcore.InfoLevel
+			level := slog.LevelInfo
 			if isOpsPath(r.URL.Path) {
-				level = zapcore.DebugLevel
+				level = slog.LevelDebug
 			}
-			ce := log.Check(level, "request")
-			if ce == nil {
+			ctx := r.Context()
+			if !log.Enabled(ctx, level) {
 				return
 			}
-			fields := []zap.Field{
-				zap.String("method", r.Method),
-				zap.String("path", r.URL.Path),
-				zap.Int("status", rec.status),
-				zap.Float64("duration_ms", durationMS(time.Since(start))),
-				zap.Int("bytes", rec.bytes),
-				zap.String("request_id", RequestIDFrom(r.Context())),
+			attrs := []slog.Attr{
+				slog.String("method", r.Method),
+				slog.String("path", r.URL.Path),
+				slog.Int("status", rec.status),
+				slog.Float64("duration_ms", durationMS(time.Since(start))),
+				slog.Int("bytes", rec.bytes),
+				slog.String("request_id", RequestIDFrom(ctx)),
 			}
 			if facts.userID != "" {
-				fields = append(fields, zap.String("user_id", facts.userID))
+				attrs = append(attrs, slog.String("user_id", facts.userID))
 			}
-			fields = append(fields, zap.String("remote_addr", r.RemoteAddr))
-			// trace_id/span_id join this line to the trace. Appended, not in the
-			// literal above, because they are absent when tracing is off and a
-			// nil-valued field pair would be noise on every line.
-			ce.Write(append(fields, logging.TraceFields(r.Context())...)...)
+			attrs = append(attrs, slog.String("remote_addr", r.RemoteAddr))
+			// trace_id and span_id are added by the log pipeline from ctx: they
+			// are absent when tracing is off rather than written empty.
+			log.LogAttrs(ctx, level, "request", attrs...)
 		})
 	}
 }
@@ -251,14 +248,16 @@ type requestFacts struct{ userID string }
 
 type requestFactsKey struct{}
 
-// recordSubject notes the authenticated caller for the request line. It runs
-// right after the route's Authenticate middleware.
+// recordSubject notes the authenticated caller for the request line, and adds
+// user_id to the request's log correlation so the handler's own lines carry it
+// too. It runs right after the route's Authenticate middleware.
 func recordSubject(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if f, ok := r.Context().Value(requestFactsKey{}).(*requestFacts); ok {
-			if sub, ok := identity.From(r.Context()); ok {
+		if sub, ok := identity.From(r.Context()); ok && sub.ID != "" {
+			if f, ok := r.Context().Value(requestFactsKey{}).(*requestFacts); ok {
 				f.userID = sub.ID
 			}
+			r = r.WithContext(dxlog.With(r.Context(), slog.String("user_id", sub.ID)))
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -274,18 +273,35 @@ func durationMS(d time.Duration) float64 {
 	return math.Round(float64(d)/float64(time.Millisecond)*10) / 10
 }
 
-// contextLogger stamps a request-scoped logger onto the context, bound to the
-// request id and the trace/span ids, so a handler that logs via
-// logging.From(ctx) produces a line already joined to the request and its
-// trace. It carries no user identity: authentication has not run yet.
-func contextLogger(base *zap.Logger) func(http.Handler) http.Handler {
+// correlate adds the request id to the request's log correlation attributes
+// (platform/observability/log.With), so every line logged under the request
+// joins it. It carries no user identity yet: authentication has not run;
+// recordSubject adds user_id once it has.
+//
+// It also records which logger this router writes to, for the handler
+// adapters under it (routerLogger).
+func correlate(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx := r.Context()
-			fields := append([]zap.Field{zap.String("request_id", RequestIDFrom(ctx))}, logging.TraceFields(ctx)...)
-			next.ServeHTTP(w, r.WithContext(logging.Into(ctx, base.With(fields...))))
+			ctx := dxlog.With(r.Context(), slog.String("request_id", RequestIDFrom(r.Context())))
+			ctx = context.WithValue(ctx, routerLoggerKey{}, log)
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+type routerLoggerKey struct{}
+
+// routerLogger returns the logger of the router serving r, or nil outside one.
+//
+// A handler adapter logs a failure to the logger it was given with
+// WithLogger, else to its router's (so RouterSpec.Logger decides for every
+// handler under it, as it always has), else to the platform logger. This is
+// private plumbing between the router and its adapters: service code never
+// reads a logger from a context.
+func routerLogger(r *http.Request) *slog.Logger {
+	l, _ := r.Context().Value(routerLoggerKey{}).(*slog.Logger)
+	return l
 }
 
 // statusRecorder captures the status and size for the request log.

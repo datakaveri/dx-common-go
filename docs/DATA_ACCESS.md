@@ -1,5 +1,9 @@
 # Data Access in dx-common-go
 
+> **Superseded: this describes the previous (legacy) generation of dx-common-go.** New code uses the `platform/`
+> packages: see the README and the dx-common-go-docs site. The packages described here still build for services not
+> yet migrated and are removed in roadmap Phase 6.
+
 Shared data-access layer for all CDPG Go services, mirroring the Java
 dx-common framework (`AbstractBaseDAO`, query models, `Condition` composite,
 `ElasticsearchService`). Use these packages instead of hand-writing SQL/DSL:

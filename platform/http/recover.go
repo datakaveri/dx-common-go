@@ -1,10 +1,9 @@
 package httpx
 
 import (
+	"log/slog"
 	"net/http"
 	"runtime/debug"
-
-	"go.uber.org/zap"
 
 	"github.com/datakaveri/dx-common-go/platform/errors"
 )
@@ -23,10 +22,10 @@ import (
 // http.ErrAbortHandler is re-panicked deliberately. The stdlib server uses it to
 // signal a deliberate abort (a hijacked connection, a failed proxy copy), and
 // swallowing it here would suppress behaviour net/http is relying on.
-func recoverPanics(log *zap.Logger) func(http.Handler) http.Handler {
+func recoverPanics(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			defer func() {
+			defer func() { //nolint:contextcheck // logs with r.Context(); a deferred closure takes no parameters
 				rec := recover()
 				if rec == nil {
 					return
@@ -35,11 +34,11 @@ func recoverPanics(log *zap.Logger) func(http.Handler) http.Handler {
 					panic(rec)
 				}
 
-				log.Error("handler panicked",
-					zap.Any("panic", rec),
-					zap.String("method", r.Method),
-					zap.String("path", r.URL.Path),
-					zap.ByteString("stack", debug.Stack()))
+				log.ErrorContext(r.Context(), "handler panicked",
+					slog.Any("panic", rec),
+					slog.String("method", r.Method),
+					slog.String("path", r.URL.Path),
+					slog.String("stack", string(debug.Stack())))
 
 				// Headers may already be sent — a panic midway through writing
 				// a response cannot be turned into a clean 500, and trying

@@ -5,6 +5,8 @@ import (
 	"sync"
 
 	"go.uber.org/zap"
+
+	"github.com/datakaveri/dx-common-go/logging"
 )
 
 // Consume starts consuming messages from queue in a background goroutine.
@@ -32,9 +34,7 @@ func (c *Client) Consume(queue string, handler func([]byte) error) (*ConsumerHan
 	handle.wg.Add(1)
 
 	logger := c.cfg.Logger
-	if logger == nil {
-		logger = zap.NewNop()
-	}
+	logger = logging.AsZap(logger) // nil: the platform logger
 
 	go func() {
 		defer handle.wg.Done()

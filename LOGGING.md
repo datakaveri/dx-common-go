@@ -1,5 +1,10 @@
 # Logging standard
 
+> Services log with the standard library's `log/slog`. The logger is `app.Logger` from `platform/bootstrap`; the
+> pipeline behind it (format, redaction, correlation, sampling) is `platform/observability/log`. The zap-based
+> `logging` package is deprecated and is removed in roadmap Phase 5. The full guide, with the pipeline diagram and
+> the zap → slog migration recipe, is in dx-common-go-docs: `platform/logging` and `guides/migrate-zap-to-slog`.
+
 Logs exist so that anyone — not only the author — can tell from them what the
 service did and why a request failed. Every line is short, says one thing, and
 carries the ids that join it to the rest.
@@ -47,18 +52,22 @@ request line already records its status.
 
    The client sees only the message; the log line shows the cause.
 
-2. **Log through the request's logger**, so the line carries `request_id`:
+2. **Log with a `*Context` method**, so the line carries `request_id`, `user_id`, `trace_id` and the other
+   correlation the platform put on the context:
 
    ```go
-   logging.FromOr(ctx, s.logger).Info("order created", zap.String("order_id", id))
+   s.log.InfoContext(ctx, "order created", slog.String("order_id", id))
    ```
 
-   Outside a request (jobs, consumers) `FromOr` falls back to `s.logger`.
+   The logger is a plain `*slog.Logger` field, passed in from `app.Logger`; it is never read from a context.
+   Workers (`app.Go`, `app.Background`), executor tasks, event consumers and gRPC calls get the same treatment:
+   their context names the worker, task, event or request. To add your own correlation for everything below a
+   point, use `dxlog.With(ctx, slog.String("order_id", id))`.
 
-3. **Tag calls to other services** with `perrors.Dependency(name, target, err)`
-   and log errors with `logging.ErrorFields(err)` (instead of `zap.Error`).
-   The line then has typed fields to filter on:
-   `dependency=apis.user target=dx-user-go:9090 grpc_code=Unavailable`.
+3. **Log errors with `dxlog.Err(err)`**, and tag calls to other services with
+   `perrors.Dependency(name, target, err)`. The line then has typed fields to filter on:
+   `dependency=apis.user target=dx-user-go:9090 grpc_code=Unavailable`. Use `dxlog.IsDependencyFailure(err)` to
+   choose WARN over ERROR.
 
 4. **Messages**: lowercase, past tense, `<thing> <what happened>`:
    `product created`, `join request withdrawn`, `send failed; will retry`.

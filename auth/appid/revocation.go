@@ -16,6 +16,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	"go.uber.org/zap"
 
+	"github.com/datakaveri/dx-common-go/logging"
 	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
 )
 
@@ -45,8 +46,8 @@ type RevocationConsumer struct {
 
 // NewRevocationConsumer builds the consumer; every invalidator is told about
 // each revoked app.
-func NewRevocationConsumer(queuePrefix string, log *zap.Logger, inv ...Invalidator) *RevocationConsumer {
-	return &RevocationConsumer{inv: inv, log: log, queuePrefix: queuePrefix}
+func NewRevocationConsumer[L logging.Compat](queuePrefix string, log L, inv ...Invalidator) *RevocationConsumer {
+	return &RevocationConsumer{inv: inv, log: logging.AsZap(log), queuePrefix: queuePrefix}
 }
 
 // Run consumes until ctx is cancelled; returns at once when cfg.URL is empty.
@@ -68,6 +69,7 @@ func (c *RevocationConsumer) Run(ctx context.Context, cfg RevocationConfig) {
 	}
 	host, _ := os.Hostname()
 	queue := c.queuePrefix + host + "." + uuid.NewString()
+	//nolint:contextcheck // the runner takes its context in Run below; config holds none
 	runner := dxmq.NewConsumerRunner(dxmq.ConsumerConfig{
 		URL:         cfg.URL,
 		Queue:       queue,

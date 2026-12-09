@@ -1,9 +1,8 @@
 package httpx
 
 import (
+	"log/slog"
 	"net/http"
-
-	"go.uber.org/zap"
 
 	"github.com/datakaveri/dx-common-go/platform/errors"
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
@@ -15,7 +14,7 @@ import (
 // handler's request type. Relying on an embedded Actor to produce the 401 means
 // a handler taking httpx.None is silently public even though the route table
 // says otherwise.
-func requireSubject(next http.HandlerFunc, mappers []ErrorMapper, log *zap.Logger) http.HandlerFunc {
+func requireSubject(next http.HandlerFunc, mappers []ErrorMapper, log *slog.Logger) http.HandlerFunc {
 	o := &options{mappers: mappers, log: log}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, err := identity.Require(r.Context()); err != nil {
@@ -33,7 +32,7 @@ func requireSubject(next http.HandlerFunc, mappers []ErrorMapper, log *zap.Logge
 // which rows may they see) is the service's decision, made against the resource
 // it just loaded. Encoding resource-level rules in the route table would put
 // authorization somewhere that cannot see the resource.
-func requireRoles(next http.HandlerFunc, roles []string, mappers []ErrorMapper, log *zap.Logger) http.HandlerFunc {
+func requireRoles(next http.HandlerFunc, roles []string, mappers []ErrorMapper, log *slog.Logger) http.HandlerFunc {
 	o := &options{mappers: mappers, log: log}
 	return func(w http.ResponseWriter, r *http.Request) {
 		sub, err := identity.Require(r.Context())
@@ -45,11 +44,11 @@ func requireRoles(next http.HandlerFunc, roles []string, mappers []ErrorMapper, 
 			// The message names neither the required role nor the held ones: a
 			// 403 that enumerates what would have worked is a probing oracle.
 			// The detail goes to the log instead.
-			log.Info("route denied on role",
-				zap.String("subject", sub.ID),
-				zap.String("path", r.URL.Path),
-				zap.Strings("required", roles),
-				zap.Strings("held", sub.Roles))
+			log.InfoContext(r.Context(), "route denied on role",
+				slog.String("subject", sub.ID),
+				slog.String("path", r.URL.Path),
+				slog.Any("required", roles),
+				slog.Any("held", sub.Roles))
 			writeError(w, r, errors.Forbidden("you do not have access to this resource"), o)
 			return
 		}

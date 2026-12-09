@@ -1,14 +1,23 @@
-// Package logging is the single sanctioned construction path for a service's
-// *zap.Logger. It exists to close a fleet-wide gap: every CDPG Go service
-// already depends on go.uber.org/zap, but each one calls zap.NewProduction()
-// inline, discarding the constructor's error and ignoring
-// config.BaseConfig.LogLevel entirely — so a service's configured log level
-// has no effect anywhere, and encoding/fields silently drift service by
-// service.
+// Package logging is the zap-era logging API, kept only as a bridge while the
+// fleet moves to slog.
 //
-// Services should call New once at startup with a Config built from their
-// already-loaded BaseConfig, then pass the resulting *zap.Logger down through
-// their dependency graph (and to middleware.Logger for request logging) as
-// they do today — this package only changes how the logger is constructed,
-// not how it's used.
+// Deprecated: use log/slog with
+// github.com/datakaveri/dx-common-go/platform/observability/log (imported as
+// dxlog). Services get their logger from bootstrap as App.Logger
+// (*slog.Logger), log with the *Context methods, and log errors with
+// dxlog.Err. See the migration guide in dx-common-go-docs
+// (guides/migrate-zap-to-slog).
+//
+// Everything here now writes through the platform's slog pipeline, so a
+// service that has not migrated keeps compiling and its lines keep the same
+// shape and redaction as everyone else's:
+//
+//   - New builds a *zap.Logger over platform/observability/log.New.
+//   - ToZap and ToSlog convert between the two logger types; Compat lets an
+//     SDK function accept either while both exist.
+//   - Into, From and FromOr keep their behaviour; From and FromOr now attach
+//     the request context, so lines still carry request_id and trace_id.
+//
+// This package is deleted, and go.uber.org/zap leaves dx-common-go's go.mod,
+// once no service imports it (roadmap Phase 5).
 package logging

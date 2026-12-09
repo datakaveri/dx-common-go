@@ -20,6 +20,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
 
+	"github.com/datakaveri/dx-common-go/logging"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 )
 
@@ -65,6 +67,12 @@ type Registrar func(*grpc.Server)
 // rather than built here so bootstrap shares exactly the objects the HTTP side
 // uses — one Verifier, one secret, one logger, one enforcement setting.
 type Options struct {
+	// Log receives the server's own lines. Leave it nil: the server then logs
+	// to the platform logger that bootstrap installs (App.Logger).
+	//
+	// Deprecated: a non-nil *zap.Logger still works, through the bridge, so
+	// services that set it keep compiling. It becomes an optional
+	// *slog.Logger once no service sets a zap logger here (roadmap Phase 5).
 	Log *zap.Logger
 
 	// Workload verifies WHICH SERVICE is calling (ADR-06). Nil disables the
@@ -80,7 +88,7 @@ type Options struct {
 type Server struct {
 	grpc     *grpc.Server
 	health   *health.Server
-	log      *zap.Logger
+	log      *slog.Logger
 	port     int
 	shutdown time.Duration
 
@@ -93,10 +101,7 @@ func New(cfg Config, opts Options, register ...Registrar) (*Server, error) {
 	if cfg.Port <= 0 {
 		return nil, fmt.Errorf("grpc server: port is required")
 	}
-	log := opts.Log
-	if log == nil {
-		log = zap.NewNop()
-	}
+	log := logging.ToSlog(opts.Log)
 
 	maxRecv := cfg.MaxRecvMsgSize
 	if maxRecv <= 0 {
@@ -118,6 +123,7 @@ func New(cfg Config, opts Options, register ...Registrar) (*Server, error) {
 	// decide whether to trust it.
 	chain := []grpc.UnaryServerInterceptor{
 		recoveryInterceptor(log),
+		correlationInterceptor(),
 		loggingInterceptor(log),
 	}
 	if opts.Workload != nil {
@@ -175,7 +181,7 @@ func (s *Server) Serve(ctx context.Context) error {
 func (s *Server) ServeListener(ctx context.Context, lis net.Listener) error {
 	s.addr = lis.Addr().String()
 	s.health.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
-	s.log.Info("grpc server starting", zap.String("addr", s.addr))
+	s.log.InfoContext(ctx, "grpc server starting", slog.String("addr", s.addr))
 
 	errc := make(chan error, 1)
 	go func() { errc <- s.grpc.Serve(lis) }()
@@ -197,9 +203,9 @@ func (s *Server) ServeListener(ctx context.Context, lis net.Listener) error {
 	go func() { s.grpc.GracefulStop(); close(done) }()
 	select {
 	case <-done:
-		s.log.Info("grpc server stopped")
+		s.log.InfoContext(ctx, "grpc server stopped")
 	case <-time.After(s.shutdown):
-		s.log.Warn("grpc graceful stop timed out; forcing", zap.Duration("timeout", s.shutdown))
+		s.log.WarnContext(ctx, "grpc graceful stop timed out; forcing", slog.Duration("timeout", s.shutdown))
 		s.grpc.Stop()
 	}
 	<-errc
