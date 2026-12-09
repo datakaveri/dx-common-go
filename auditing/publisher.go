@@ -4,6 +4,7 @@ import (
 	"context"
 	"go.uber.org/zap"
 
+	"github.com/datakaveri/dx-common-go/logging"
 	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
 )
 
@@ -43,10 +44,11 @@ type Publisher struct {
 // needs "write" on the exchange only, and a missing exchange shows up as a
 // failed publish (or, at startup, through CheckExchange) instead of being
 // created unbound.
-func NewPublisher(cfg Config, logger *zap.Logger) (*Publisher, error) {
+func NewPublisher[L logging.Compat](cfg Config, l L) (*Publisher, error) {
 	if !cfg.Enabled {
 		return nil, nil
 	}
+	logger := logging.AsZap(l)
 	cfg.applyDefaults()
 	pub, err := dxmq.NewReliablePublisher(dxmq.PublisherConfig{
 		URL:    cfg.URL,

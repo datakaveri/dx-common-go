@@ -5,8 +5,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"go.uber.org/zap"
-
 	dxerrors "github.com/datakaveri/dx-common-go/errors"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
 )
@@ -52,7 +50,7 @@ func TestProblemWriterRendersMiddlewareRefusals(t *testing.T) {
 	}
 	authn := func(next http.Handler) http.Handler { return refuseOn("auth")(authAs("u-1")(next)) }
 	r := NewRouter(RouterSpec{
-		Base: "/", Health: health.New(), Logger: zap.NewNop(), ProblemWriter: writer,
+		Base: "/", Health: health.New(), ProblemWriter: writer,
 		Middleware: []func(http.Handler) http.Handler{refuseOn("mw")},
 		Auth:       AuthSpec{Authenticate: authn},
 	}, Routes("", GET("/s", http.HandlerFunc(stream))))

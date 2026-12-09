@@ -33,7 +33,7 @@ func validReq() Request {
 
 func TestNotifier_DisabledIsNoop(t *testing.T) {
 	pub := &capturePublisher{}
-	n := NewNotifier(Config{Enabled: false}, pub, nil)
+	n := NewNotifier(Config{Enabled: false}, pub, discard)
 	if err := n.Send(context.Background(), validReq()); err != nil {
 		t.Fatalf("disabled notifier should return nil, got %v", err)
 	}
@@ -51,7 +51,7 @@ func TestNotifier_NilReceiverIsNoop(t *testing.T) {
 
 func TestNotifier_PublishesToDefaultQueue(t *testing.T) {
 	pub := &capturePublisher{}
-	n := NewNotifier(Config{Enabled: true}, pub, nil)
+	n := NewNotifier(Config{Enabled: true}, pub, discard)
 	if err := n.Send(context.Background(), validReq()); err != nil {
 		t.Fatalf("send: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestNotifier_AppliesConfigTemplateDefaults(t *testing.T) {
 		Enabled:           true,
 		TemplateType:      TemplateTypeInline,
 		TemplateStructure: "<p>hi</p>",
-	}, pub, nil)
+	}, pub, discard)
 
 	req := Request{ConsumerUserID: "u", IsCreated: true} // no template fields
 	if err := n.Send(context.Background(), req); err != nil {
@@ -95,7 +95,7 @@ func TestNotifier_AppliesConfigTemplateDefaults(t *testing.T) {
 
 func TestNotifier_ValidationErrors(t *testing.T) {
 	pub := &capturePublisher{}
-	n := NewNotifier(Config{Enabled: true}, pub, nil)
+	n := NewNotifier(Config{Enabled: true}, pub, discard)
 
 	cases := []Request{
 		{TemplateType: TemplateTypePath, TemplateStructure: "x", IsCreated: true}, // no consumer
@@ -114,7 +114,7 @@ func TestNotifier_ValidationErrors(t *testing.T) {
 
 func TestNotifier_PublishErrorPropagates(t *testing.T) {
 	pub := &capturePublisher{err: errors.New("broker down")}
-	n := NewNotifier(Config{Enabled: true}, pub, nil)
+	n := NewNotifier(Config{Enabled: true}, pub, discard)
 	if err := n.Send(context.Background(), validReq()); err == nil {
 		t.Fatal("expected publish error to propagate")
 	}
@@ -131,7 +131,7 @@ func TestNotifier_SubjectOptional(t *testing.T) {
 		pub := &capturePublisher{}
 		req := validReq()
 		req.Subject = tc.subject
-		if err := NewNotifier(Config{Enabled: true}, pub, nil).Send(context.Background(), req); err != nil {
+		if err := NewNotifier(Config{Enabled: true}, pub, discard).Send(context.Background(), req); err != nil {
 			t.Fatal(err)
 		}
 		b, _ := json.Marshal(pub.payload)

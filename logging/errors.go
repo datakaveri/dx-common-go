@@ -1,79 +1,33 @@
 package logging
 
 import (
-	"context"
-	stderrors "errors"
-
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
-	dxerrors "github.com/datakaveri/dx-common-go/platform/errors"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
-// ErrorFields returns the fields that describe err on a log line: the error
-// itself plus, when they are in its chain, typed facts a reader filters on —
+// ErrorFields returns the field that describes err on a log line.
 //
-//	dependency  which upstream failed (platform/errors.Dependency)
-//	target      where it was reached
-//	grpc_code   the gRPC status code, e.g. Unavailable, NotFound
-//	timeout     true when the cause is a context deadline
+// It returns only zap.Error(err) now: the platform pipeline expands an error
+// into its dependency, target, grpc_code and timeout facts itself, so adding
+// them here as well would write each key twice.
 //
-// Use it instead of zap.Error(err) wherever the error may have come from
-// another service, so "dx-user is down" is `dependency=dx-user
-// grpc_code=Unavailable` and not a substring of a long gRPC message.
+// Deprecated: use platform/observability/log.Err with a *slog.Logger.
 func ErrorFields(err error) []zap.Field {
 	if err == nil {
 		return nil
 	}
-	fields := []zap.Field{zap.Error(err)}
-	var dep *dxerrors.DependencyError
-	if stderrors.As(err, &dep) {
-		fields = append(fields, zap.String("dependency", dep.Name))
-		if dep.Target != "" {
-			fields = append(fields, zap.String("target", dep.Target))
-		}
-	}
-	if code, ok := GRPCCode(err); ok {
-		fields = append(fields, zap.String("grpc_code", code.String()))
-	}
-	if stderrors.Is(err, context.DeadlineExceeded) {
-		fields = append(fields, zap.Bool("timeout", true))
-	}
-	return fields
+	return []zap.Field{zap.Error(err)}
 }
 
-// GRPCCode reports the gRPC status code anywhere in err's chain. It looks
-// through fmt.Errorf("%w") wrapping, which status.Code alone does not.
-func GRPCCode(err error) (codes.Code, bool) {
-	var se interface{ GRPCStatus() *status.Status }
-	if stderrors.As(err, &se) {
-		if s := se.GRPCStatus(); s != nil {
-			return s.Code(), true
-		}
-	}
-	return codes.OK, false
-}
+// GRPCCode reports the gRPC status code anywhere in err's chain.
+//
+// Deprecated: use platform/observability/log.GRPCCode.
+func GRPCCode(err error) (codes.Code, bool) { return dxlog.GRPCCode(err) }
 
 // IsDependencyFailure reports whether err is another service being down or
-// slow — something this service handled and that clears by itself, not a bug
-// in it. Such failures are logged at WARN; ERROR is for what a person has to
-// fix.
+// slow.
 //
-// A dependency that ANSWERED with a non-transient gRPC code (PermissionDenied,
-// InvalidArgument, Internal …) is not one: that is a misconfiguration or a bug
-// on one side, and stays ERROR.
-func IsDependencyFailure(err error) bool {
-	if stderrors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	if code, ok := GRPCCode(err); ok {
-		switch code {
-		case codes.Unavailable, codes.DeadlineExceeded, codes.ResourceExhausted, codes.Aborted:
-			return true
-		}
-		return false
-	}
-	var dep *dxerrors.DependencyError
-	return stderrors.As(err, &dep)
-}
+// Deprecated: use platform/observability/log.IsDependencyFailure.
+func IsDependencyFailure(err error) bool { return dxlog.IsDependencyFailure(err) }

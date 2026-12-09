@@ -11,6 +11,8 @@ import (
 	"syscall"
 
 	"go.uber.org/zap"
+
+	"github.com/datakaveri/dx-common-go/logging"
 )
 
 // Server wraps an http.Server with graceful shutdown support.
@@ -21,10 +23,10 @@ type Server struct {
 }
 
 // New creates a new Server with the given config, handler, and logger.
-func New(cfg Config, handler http.Handler, logger *zap.Logger) *Server {
+func New[L logging.Compat](cfg Config, handler http.Handler, logger L) *Server {
 	return &Server{
 		cfg:    cfg,
-		logger: logger,
+		logger: logging.AsZap(logger),
 		httpServer: &http.Server{
 			Addr:         fmt.Sprintf(":%d", cfg.Port),
 			Handler:      handler,

@@ -1,440 +1,100 @@
 # dx-common-go
 
-Shared Go library for the CDPG data exchange platform. Provides reusable HTTP infrastructure, authentication, database clients, messaging, storage, and observability primitives consumed by all Go-based platform services.
+The SDK every DX Go service is built on. It owns the cross-cutting concerns (service start-up and shutdown,
+configuration, logging, HTTP and gRPC edges, the database, events, caching, identity, authorization), so that a
+service is only its own domain code.
 
----
+**Module:** `github.com/datakaveri/dx-common-go` · **Go:** the version in `go.mod` (1.26) ·
+**Full documentation:** the dx-common-go-docs site (start with *Design → Principles*).
 
-## Table of Contents
+## One way to do each thing
 
-- [Overview](#overview)
-- [Prerequisites](#prerequisites)
-- [Getting Started](#getting-started)
-- [Package Reference](#package-reference)
-- [Usage Examples](#usage-examples)
-- [Testing](#testing)
-- [Contributing](#contributing)
+A service imports the standard library and dx-common-go's `platform/` packages. It never imports the libraries the
+SDK is built on (zap, chi, gin, pgx, amqp091, go-redis, viper): those are the SDK's to choose and to replace, the
+way an application calls `write()` and never learns which filesystem is underneath.
 
----
+```mermaid
+flowchart TB
+  S["service code: domain + handlers<br/>imports stdlib + dx-common-go platform/ only"]
+  subgraph SDK["dx-common-go"]
+    L3["L3 bootstrap: composition root, boot order, shutdown"]
+    L2["L2 edges: http · grpc · event consumers"]
+    L1["L1 capabilities: database/sql · cache · events · authz · security · health"]
+    L0["L0 kernel: errors · paging · filter · config · identity · observability/log"]
+    D["drivers, private to the SDK: slog handlers · chi · pgx · amqp091 · go-redis · OTel SDK"]
+  end
+  S --> L3 & L2 & L1 & L0
+  L3 --> L2 --> L1 --> L0
+  L1 -.-> D
+```
 
-## Overview
+The layering is enforced by `depguard` in [`.golangci.yml`](.golangci.yml), not by convention.
 
-`dx-common-go` is not a runnable service — it is a Go module imported as a library dependency by other services (`dx-files-connect-api-go`, `dx-community-layer-go`, etc.). It standardises cross-cutting concerns so that each service does not re-implement auth, error handling, HTTP server setup, and database pooling from scratch.
+## Start here
 
-**Module path:** `github.com/datakaveri/dx-common-go`
-**Go version:** 1.22+
+[`examples/minimal-service`](examples/minimal-service/main.go) is the template: one table, one endpoint, one
+worker, wired the canonical way. Copy it and rename it.
 
----
+```go
+bootstrap.Run(bootstrap.Spec[Config]{
+    Name:   "dx-thing-go",
+    Config: dxconfig.Options{},
+    Deps: func(cfg *Config) bootstrap.Deps {
+        return bootstrap.Deps{Postgres: bootstrap.Required(cfg.Postgres)}
+    },
+    Wire: func(ctx context.Context, app *bootstrap.App[Config]) (http.Handler, error) {
+        svc := newService(app.DB, app.Logger) // app.Logger is a *slog.Logger
+        return httpx.NewRouter(httpx.RouterSpec{Base: "/", URNs: urns, Health: app.Health}, routes(svc)), nil
+    },
+})
+```
 
-## Prerequisites
+## Packages
 
-| Tool | Version | Purpose |
-|------|---------|---------|
-| Go | 1.22+ | Language runtime and module toolchain |
-| Git | Any | Source control |
-| PostgreSQL | 12+ | Required by consuming services (not this library directly) |
-| Redis | 6+ | Required by consuming services |
-| RabbitMQ | 3.11+ | Required by consuming services |
-| MinIO / AWS S3 | Any | Required by consuming services for storage |
+| Package | What it is |
+|---|---|
+| `platform/bootstrap` | The composition root. Builds every dependency from config, in a fixed order, and shuts down in reverse. |
+| `platform/config` | Typed configuration from file, environment and defaults; `config.Base` holds the platform's keys. |
+| `platform/observability/log` | Logging: `log/slog` in front, the SDK's pipeline behind. `dxlog.Err`, `dxlog.With`, `logtest`. |
+| `platform/observability/health` | Liveness and readiness probes. |
+| `platform/http` | The HTTP edge: typed handlers `func(ctx, Req) (Res, error)`, the router, the response envelope, errors. |
+| `platform/http/middleware` | Authentication (gateway subject headers, workload identity, JWT). |
+| `platform/grpc`, `platform/grpc/server` | The internal gRPC edge, with the same identity checks as HTTP. |
+| `platform/database/sql` | Postgres: `DB`, `Tx` manager, `Repo[T]`, typed queries. `…/sql/pgx` is the named escape hatch. |
+| `platform/events`, `…/events/amqp` | Events: `Bus`, transactional outbox, at-least-once consumers, dead-letter replay. |
+| `platform/cache`, `…/cache/redis` | Caching behind `cache.Scope`. |
+| `platform/errors` | The error taxonomy every edge maps to a status. |
+| `platform/paging`, `platform/filter` | One pagination model; one storage-neutral filter contract. |
+| `platform/security/identity`, `…/workload` | Who the user is; which service is calling. |
+| `platform/authz/...` | AuthZEN client and the shared authorization contracts. |
+| `platform/executor`, `platform/lease`, `platform/idempotency`, `platform/ratelimit` | Owned goroutines, single-owner work, at-most-once actions, rate-limit policy. |
 
-### Install Go (macOS)
+Everything outside `platform/` (`auth`, `database/postgres`, `messaging`, `middleware`, `httpserver`, `logging`, …)
+is the previous generation. It still builds, for services not yet migrated, and is removed in roadmap Phase 6. New
+code does not import it. [`FRAMEWORK.md`](FRAMEWORK.md) and [`docs/DATA_ACCESS.md`](docs/DATA_ACCESS.md) describe
+that generation.
+
+## Logging
+
+Services log with `log/slog`; see [`LOGGING.md`](LOGGING.md) for the rules and `platform/observability/log` for the
+pipeline. In short:
+
+```go
+s.log.InfoContext(ctx, "order created", slog.String("order_id", id))
+s.log.WarnContext(ctx, "mail not sent", dxlog.Err(err))
+```
+
+`request_id`, `user_id`, `trace_id` and `span_id` come from the context; secrets are dropped or masked whatever a
+call site logs. The zap-based `logging` package is a deprecated bridge, so services that still pass a `*zap.Logger`
+keep compiling until they migrate.
+
+## Developing
 
 ```bash
-# Using Homebrew
-brew install go@1.22
-echo 'export PATH="/opt/homebrew/opt/go@1.22/bin:$PATH"' >> ~/.zshrc
-source ~/.zshrc
-
-# Verify
-go version  # should print go1.22.x
+go build ./... && go vet ./... && go test -race ./...
+golangci-lint run ./...           # v2.15+; enforces layering and the logging rules
+scripts/fleet-check.sh --test     # every service in the workspace, against this tree
 ```
 
-### Install Go (Linux)
-
-```bash
-wget https://go.dev/dl/go1.22.5.linux-amd64.tar.gz
-sudo tar -C /usr/local -xzf go1.22.5.linux-amd64.tar.gz
-echo 'export PATH=$PATH:/usr/local/go/bin' >> ~/.bashrc
-source ~/.bashrc
-go version
-```
-
----
-
-## Getting Started
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/datakaveri/dx-common-go.git
-cd dx-common-go
-```
-
-### 2. Install Dependencies
-
-```bash
-go mod download
-go mod verify
-```
-
-### 3. Use as a Dependency in Another Service
-
-Add to your service's `go.mod`:
-
-```bash
-# From within your service directory
-go get github.com/datakaveri/dx-common-go@latest
-```
-
-Or specify a local path during development:
-
-```go
-// go.mod
-replace github.com/datakaveri/dx-common-go => ../dx-common-go
-```
-
-Then run:
-
-```bash
-go mod tidy
-```
-
----
-
-## Package Reference
-
-### `auth/jwt`
-
-Validates Keycloak-issued JWTs using JWKS.
-
-```go
-import "github.com/datakaveri/dx-common-go/auth/jwt"
-
-validator, err := jwt.NewValidator(jwt.Config{
-    JWKSUrl:         "http://keycloak:8180/realms/iudx/protocol/openid-connect/certs",
-    Issuer:          "http://keycloak:8180/realms/iudx",
-    Audience:        "account",
-    CacheTTL:        5 * time.Minute,
-    LeewaySeconds:   5,
-})
-```
-
-**Chi middleware:**
-
-```go
-r.Use(validator.Middleware())
-```
-
-The middleware extracts the `Authorization: Bearer <token>` header, validates signature and claims, and injects the parsed claims into `context.Context`.
-
----
-
-### `auth/authorization`
-
-Role and scope-based access control.
-
-```go
-import "github.com/datakaveri/dx-common-go/auth/authorization"
-
-// Protect a route group for providers only
-r.Group(func(r chi.Router) {
-    r.Use(authorization.RequireRoles(authorization.RoleProvider))
-    r.Post("/upload", handler.Upload)
-})
-
-// Protect a route for multiple roles
-r.Use(authorization.RequireRoles(
-    authorization.RoleCosAdmin,
-    authorization.RoleOrgAdmin,
-))
-```
-
-**Available roles:**
-
-| Constant | Keycloak Role |
-|----------|--------------|
-| `RoleProvider` | `provider` |
-| `RoleConsumer` | `consumer` |
-| `RoleCosAdmin` | `cos_admin` |
-| `RoleOrgAdmin` | `org_admin` |
-
----
-
-### `auth/context`
-
-Retrieve the authenticated user from context after JWT middleware has run.
-
-```go
-import "github.com/datakaveri/dx-common-go/auth"
-
-user, err := auth.UserFromContext(r.Context())
-if err != nil {
-    // unauthenticated
-}
-fmt.Println(user.Sub)          // Keycloak subject (user ID)
-fmt.Println(user.Email)        // User email
-fmt.Println(user.Roles)        // []string of Keycloak roles
-fmt.Println(user.OrgUnitPath)  // Org hierarchy path
-```
-
----
-
-### `database/postgres`
-
-PostgreSQL connection pool using `pgx/v5`.
-
-```go
-import "github.com/datakaveri/dx-common-go/database/postgres"
-
-pool, err := postgres.NewPool(postgres.Config{
-    Host:     "localhost",
-    Port:     5433,
-    User:     "iudx_user",
-    Password: "iudx_password",
-    DBName:   "mydb",
-    SSLMode:  "disable",
-    MaxConns: 20,
-    MinConns: 2,
-})
-defer pool.Close()
-```
-
-**Transactions:**
-
-```go
-err = pool.WithTx(ctx, func(tx pgx.Tx) error {
-    _, err := tx.Exec(ctx, "INSERT INTO ...")
-    return err  // rollback on non-nil, commit on nil
-})
-```
-
----
-
-### `database/redis`
-
-Redis client wrapper.
-
-```go
-import "github.com/datakaveri/dx-common-go/database/redis"
-
-client, err := redis.NewClient(redis.Config{
-    Addr:     "localhost:6379",
-    Password: "",
-    DB:       0,
-})
-defer client.Close()
-```
-
----
-
-### `messaging/rabbitmq`
-
-RabbitMQ publisher and consumer.
-
-```go
-import "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
-
-client, err := rabbitmq.NewClient("amqp://guest:guest@localhost:5672/")
-
-// Publish
-err = client.Publish(ctx, rabbitmq.PublishOptions{
-    Exchange:   "dx.events",
-    RoutingKey: "files.uploaded",
-    Body:       payload,
-    Persistent: true,
-})
-
-// Consume
-err = client.Consume(ctx, rabbitmq.ConsumeOptions{
-    Queue:   "dx.files.jobs",
-    Handler: func(msg amqp091.Delivery) error { ... },
-})
-```
-
----
-
-### `storage/s3`
-
-S3/MinIO client for file storage.
-
-```go
-import "github.com/datakaveri/dx-common-go/storage/s3"
-
-client, err := s3.NewClient(s3.Config{
-    Endpoint:        "localhost:9002",   // empty for AWS
-    Region:          "us-east-1",
-    AccessKeyID:     "minioadmin",
-    SecretAccessKey: "minioadmin",
-    Bucket:          "dx-files",
-    UseSSL:          false,
-    ForcePathStyle:  true,              // required for MinIO
-})
-
-// Upload
-err = client.Upload(ctx, "path/to/key", reader, contentType)
-
-// Presigned download URL (valid for 1 hour)
-url, err := client.PresignedGetURL(ctx, "path/to/key", time.Hour)
-```
-
----
-
-### `httpserver`
-
-Production-grade HTTP server with graceful shutdown.
-
-```go
-import "github.com/datakaveri/dx-common-go/httpserver"
-
-srv := httpserver.New(httpserver.Config{
-    Port:            3000,
-    ReadTimeout:     15 * time.Second,
-    WriteTimeout:    30 * time.Second,
-    IdleTimeout:     60 * time.Second,
-    ShutdownTimeout: 10 * time.Second,
-}, router)
-
-if err := srv.Start(); err != nil {
-    log.Fatal(err)
-}
-```
-
-On `SIGTERM` or `SIGINT`, the server drains active connections within `ShutdownTimeout` before exiting.
-
----
-
-### `middleware`
-
-Chi-compatible HTTP middleware.
-
-```go
-import "github.com/datakaveri/dx-common-go/middleware"
-
-r := chi.NewRouter()
-r.Use(middleware.RequestID())    // Injects X-Request-ID header
-r.Use(middleware.Logger(logger)) // Structured request logging
-r.Use(middleware.Recovery())     // Panic → 500 with stack trace in logs
-r.Use(middleware.CORS(origins))  // CORS with configurable allowed origins
-r.Use(middleware.Timeout(30 * time.Second))
-```
-
----
-
-### `errors`
-
-Standardised error types and global error handler.
-
-```go
-import "github.com/datakaveri/dx-common-go/errors"
-
-// Create typed errors
-return errors.NotFound("file not found")
-return errors.Unauthorized("invalid token")
-return errors.Forbidden("access denied")
-return errors.Validation("invalid request", validationErrors)
-return errors.Internal("unexpected error", err)
-
-// Register the global handler on your router
-r.Use(errors.Handler())
-```
-
-All errors serialize to:
-
-```json
-{
-  "type": "urn:dx:as:NotFound",
-  "title": "Not Found",
-  "detail": "file not found",
-  "status": 404
-}
-```
-
----
-
-### `response`
-
-Standard JSON response envelope.
-
-```go
-import "github.com/datakaveri/dx-common-go/response"
-
-// Success with data
-response.OK(w, data)
-response.Created(w, data)
-
-// Paginated list
-response.OKWithPagination(w, items, response.Pagination{
-    Limit:  20,
-    Offset: 0,
-    Total:  150,
-})
-```
-
----
-
-### `config`
-
-Viper-based configuration loader with environment override support.
-
-```go
-import "github.com/datakaveri/dx-common-go/config"
-
-cfg := &MyConfig{}
-err := config.Load("config.yaml", "APP", cfg)
-// ENV vars with prefix APP_ override config file values
-// e.g. APP_SERVER_PORT overrides server.port
-```
-
----
-
-### `openapi`
-
-OpenAPI 3 spec loading, request-validation middleware, and a self-contained
-Swagger UI. Every Go service follows one convention — embed the spec, validate
-requests, serve `/docs` — documented in **[openapi/STANDARD.md](openapi/STANDARD.md)**.
-
-```go
-import dxopenapi "github.com/datakaveri/dx-common-go/openapi"
-
-// Embed the spec into the binary (openapi/spec.go in each service):
-//   //go:embed openapi.yaml
-//   var SpecBytes []byte
-
-// Load it at boot — fail closed: a bad embedded spec is a build defect.
-loader, err := dxopenapi.NewLoaderFromBytes(openapispec.SpecBytes)
-
-// Chi middleware: validate requests against the spec (skips health paths,
-// passes through routes absent from the spec).
-r.Use(dxopenapi.ValidationMiddleware(loader, cfg.OpenAPI))
-
-// Serve Swagger UI at {SwaggerUIPath} + the raw spec at {SwaggerUIPath}/openapi.json
-dxopenapi.ServeUI(r, loader, cfg.OpenAPI)
-```
-
-See [openapi/STANDARD.md](openapi/STANDARD.md) for the embed pattern, the shared
-`openapi.Config` block, the gateway exception, and the exposure policy.
-
----
-
-## Testing
-
-```bash
-# Run all tests
-go test ./...
-
-# Run with race detector
-go test -race ./...
-
-# Run tests with coverage report
-go test -coverprofile=coverage.out ./...
-go tool cover -html=coverage.out
-```
-
----
-
-## Contributing
-
-- Follow the existing package structure (one concern per package)
-- Add unit tests for all exported functions
-- Update `go.mod`/`go.sum` after adding dependencies (`go mod tidy`)
-- Do not import service-specific packages into this library
-- All exported symbols must have Go doc comments
+A change here compiles into every service at once, so `fleet-check.sh` is the pre-merge gate. Releases are semver
+tags; changes are listed in [`CHANGELOG.md`](CHANGELOG.md).

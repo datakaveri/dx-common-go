@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"go.uber.org/zap"
-
 	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
 
 	"github.com/datakaveri/dx-common-go/dxtest/containers"
@@ -67,7 +65,7 @@ func newReplayBus(t *testing.T, exchange string) *Bus {
 		t.Fatalf("open bus: %v", err)
 	}
 	t.Cleanup(func() { _ = bus.Close() })
-	return bus.WithLogger(zap.NewNop())
+	return bus
 }
 
 // waitForQueue blocks until the subscription's queue exists.

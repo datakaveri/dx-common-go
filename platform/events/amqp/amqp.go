@@ -37,14 +37,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
 	amqp091 "github.com/rabbitmq/amqp091-go"
 	"go.uber.org/zap"
 
+	"github.com/datakaveri/dx-common-go/logging"
 	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
 	"github.com/datakaveri/dx-common-go/platform/events"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 const (
@@ -75,7 +78,7 @@ type Config struct {
 type Bus struct {
 	pub      *dxmq.ReliablePublisher
 	cfg      Config
-	log      *zap.Logger
+	log      *slog.Logger
 	mu       sync.Mutex
 	runners  []*dxmq.ConsumerRunner
 	closed   bool
@@ -112,7 +115,6 @@ func Open(cfg Config) (*Bus, error) {
 		Exchange:     cfg.Exchange,
 		ExchangeType: cfg.ExchangeType,
 		Confirms:     true,
-		Logger:       zap.NewNop(),
 	})
 	if err != nil {
 		return nil, err
@@ -121,17 +123,23 @@ func Open(cfg Config) (*Bus, error) {
 	return &Bus{
 		pub:      pub,
 		cfg:      cfg,
-		log:      zap.NewNop(),
+		log:      slog.Default(),
 		exchange: cfg.Exchange,
 		ctx:      ctx,
 		cancel:   cancel,
 	}, nil
 }
 
-// WithLogger sets the logger used for consumer-side reporting.
+// WithLogger sets the logger used for consumer-side reporting. Without it the
+// bus logs to the platform logger that bootstrap installs (App.Logger), which
+// is what a service wants: do not call it.
+//
+// Deprecated: kept so services that pass a *zap.Logger keep compiling; a
+// method cannot take both logger types. It takes an optional *slog.Logger once
+// no service calls it with zap (roadmap Phase 5).
 func (b *Bus) WithLogger(l *zap.Logger) *Bus {
 	if l != nil {
-		b.log = l
+		b.log = logging.ToSlog(l)
 	}
 	return b
 }
@@ -189,7 +197,7 @@ func (b *Bus) Subscribe(topic, group string, h events.Handler) error {
 		ConsumerTag:   group,
 		PrefetchCount: b.cfg.Prefetch,
 		MaxAttempts:   b.cfg.MaxAttempts,
-		Logger:        b.log,
+		Logger:        logging.ToZap(b.log),
 		// Setup runs on every (re)connect, so the topology is re-declared
 		// after a broker restart that lost it. Declaration is idempotent.
 		Setup: func(ch *amqp091.Channel) error {
@@ -238,6 +246,7 @@ func queueName(topic, group string) string { return group + "." + topic }
 // dispatch adapts an events.Handler to the runner's Outcome vocabulary.
 func (b *Bus) dispatch(topic, group string, h events.Handler) dxmq.Handler {
 	return func(ctx context.Context, d dxmq.Delivery) dxmq.Outcome {
+		ctx = dxlog.With(ctx, slog.String("topic", topic), slog.String("group", group))
 		var e events.Event
 		if err := json.Unmarshal(d.Body, &e); err != nil {
 			// Unparseable: DEAD-LETTER, do not acknowledge. The previous
@@ -246,10 +255,11 @@ func (b *Bus) dispatch(topic, group string, h events.Handler) dxmq.Handler {
 			// keeping, and acknowledging destroyed it (ROADMAP P0-6). Requeue
 			// would indeed spin the same bytes forever; the DLQ is the third
 			// option that was missing.
-			b.log.Error("amqp: undecodable event quarantined",
-				zap.String("topic", topic), zap.String("group", group), zap.Error(err))
+			b.log.ErrorContext(ctx, "amqp: undecodable event quarantined", dxlog.Err(err))
 			return dxmq.DeadLetter
 		}
+		// Every line the handler logs under ctx now names the event.
+		ctx = dxlog.With(ctx, slog.String("event_id", e.ID))
 
 		switch err := h(ctx, e); {
 		case err == nil:
@@ -260,23 +270,20 @@ func (b *Bus) dispatch(topic, group string, h events.Handler) dxmq.Handler {
 			// must not be discarded, so it goes to the DLQ with its body
 			// intact, where its depth is an alertable signal and an operator
 			// can replay it once a compatible reader ships.
-			b.log.Error("amqp: event quarantined",
-				zap.String("topic", topic), zap.String("group", group),
-				zap.String("id", e.ID), zap.Int("version", e.Version), zap.Error(err))
+			b.log.ErrorContext(ctx, "amqp: event quarantined",
+				slog.Int("version", e.Version), dxlog.Err(err))
 			return dxmq.DeadLetter
 		case isDrop(err):
 			// Deliberate, documented noise. This is now the ONLY path that
 			// destroys a message, and reaching it requires a handler to say so
 			// explicitly with ErrDrop.
-			b.log.Warn("amqp: event dropped by handler",
-				zap.String("topic", topic), zap.String("id", e.ID), zap.Error(err))
+			b.log.WarnContext(ctx, "amqp: event dropped by handler", dxlog.Err(err))
 			return dxmq.Ack
 		default:
 			// Transient: requeue. The runner converts this to DeadLetter once
 			// MaxAttempts is exhausted, so a poison event reaches the DLQ
 			// instead of cycling forever or being discarded.
-			b.log.Warn("amqp: event failed, requeueing",
-				zap.String("topic", topic), zap.String("id", e.ID), zap.Error(err))
+			b.log.WarnContext(ctx, "amqp: event failed, requeueing", dxlog.Err(err))
 			return dxmq.Requeue
 		}
 	}
@@ -317,7 +324,7 @@ func (b *Bus) Close() error {
 	defer cancel()
 	for _, r := range runners {
 		if err := r.Stop(ctx); err != nil {
-			b.log.Warn("amqp: consumer did not stop before the deadline", zap.Error(err))
+			b.log.WarnContext(ctx, "amqp: consumer did not stop before the deadline", dxlog.Err(err))
 			break
 		}
 	}

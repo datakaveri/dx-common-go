@@ -39,10 +39,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime/debug"
 	"sync"
 
-	"go.uber.org/zap"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // ErrShuttingDown is returned by Go once Shutdown has begun.
@@ -53,7 +54,7 @@ var ErrShuttingDown = errors.New("executor: shutting down")
 
 // Executor owns per-request goroutines.
 type Executor struct {
-	log *zap.Logger
+	log *slog.Logger
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -68,10 +69,11 @@ type Executor struct {
 	inFlight  int
 }
 
-// New builds an Executor. log may be nil.
-func New(log *zap.Logger) *Executor {
+// New builds an Executor. A nil log means the platform logger that bootstrap
+// installs (slog.Default), which is what a service wants: pass nil.
+func New(log *slog.Logger) *Executor {
 	if log == nil {
-		log = zap.NewNop()
+		log = slog.Default()
 	}
 	// context.Background, deliberately: these tasks outlive the request that
 	// started them, so deriving from a request context would cancel them the
@@ -101,6 +103,7 @@ func (e *Executor) Go(name string, fn func(context.Context)) error {
 // reach from the request that started it. Prefer it over Go wherever a request
 // context is in hand.
 func (e *Executor) GoLinked(reqCtx context.Context, name string, fn func(context.Context)) error {
+	//nolint:contextcheck // detached on purpose: the task outlives the request; reqCtx only links the span
 	return e.spawn(name, func(taskCtx context.Context) {
 		taskCtx, span := startTaskSpan(taskCtx, reqCtx, name)
 		defer span.End()
@@ -123,6 +126,8 @@ func (e *Executor) spawn(name string, fn func(context.Context)) error {
 	e.inFlight++
 	e.mu.Unlock()
 
+	// Every line logged under the task's context names the task.
+	taskCtx := dxlog.With(e.ctx, slog.String("task", name))
 	go func() {
 		defer func() {
 			e.mu.Lock()
@@ -133,11 +138,11 @@ func (e *Executor) spawn(name string, fn func(context.Context)) error {
 			// the whole process down, turning one malformed tool response into
 			// an outage for every session on the replica.
 			if r := recover(); r != nil {
-				e.log.Error("panic in background task",
-					zap.String("task", name), zap.Any("panic", r), zap.ByteString("stack", debug.Stack()))
+				e.log.ErrorContext(taskCtx, "panic in background task",
+					slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
 			}
 		}()
-		fn(e.ctx)
+		fn(taskCtx)
 	}()
 	return nil
 }

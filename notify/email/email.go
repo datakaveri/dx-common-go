@@ -20,6 +20,8 @@ import (
 	"fmt"
 
 	"go.uber.org/zap"
+
+	"github.com/datakaveri/dx-common-go/logging"
 )
 
 // Publisher is the minimal publishing capability the notifier needs.
@@ -108,14 +110,11 @@ type Notifier struct {
 }
 
 // NewNotifier wraps an existing publisher. logger may be nil.
-func NewNotifier(cfg Config, client Publisher, logger *zap.Logger) *Notifier {
+func NewNotifier[L logging.Compat](cfg Config, client Publisher, logger L) *Notifier {
 	if cfg.Queue == "" {
 		cfg.Queue = DefaultQueue
 	}
-	if logger == nil {
-		logger = zap.NewNop()
-	}
-	return &Notifier{cfg: cfg, client: client, logger: logger}
+	return &Notifier{cfg: cfg, client: client, logger: logging.AsZap(logger)}
 }
 
 // Send publishes req to the email queue. Returns an error only for invalid

@@ -3,11 +3,11 @@ package server
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"runtime/debug"
 	"time"
 
-	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/datakaveri/dx-common-go/auth"
 	dxgrpc "github.com/datakaveri/dx-common-go/platform/grpc"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 	dxheaders "github.com/datakaveri/dx-common-go/transport/headers"
 )
@@ -57,7 +58,7 @@ func subjectInterceptor() grpc.UnaryServerInterceptor {
 // It mirrors platform/security/workload.Middleware: same Verifier, same
 // Enforcement semantics, same metric. A separate policy here would mean the
 // P0-2 rollout had to be performed twice and could be half-applied.
-func workloadInterceptor(v *workload.Verifier, log *zap.Logger) grpc.UnaryServerInterceptor {
+func workloadInterceptor(v *workload.Verifier, log *slog.Logger) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		md, _ := metadata.FromIncomingContext(ctx)
 		h := dxgrpc.MDToHeader(md)
@@ -67,8 +68,8 @@ func workloadInterceptor(v *workload.Verifier, log *zap.Logger) grpc.UnaryServer
 			// There is no fallback and no permissive rung. A verifier either
 			// enforces or does not exist (ROADMAP P0-17 stage 1), and with the
 			// shared HMAC gone there is nothing left to degrade to.
-			log.Warn("workload verification failed",
-				zap.String("method", info.FullMethod), zap.Error(err))
+			log.WarnContext(ctx, "workload verification failed",
+				slog.String("method", info.FullMethod), dxlog.Err(err))
 			return nil, status.Error(codes.Unauthenticated, "workload verification failed")
 		}
 		// A verified caller may only assert a subject if it is on the asserter
@@ -86,14 +87,14 @@ func workloadInterceptor(v *workload.Verifier, log *zap.Logger) grpc.UnaryServer
 // Outermost in the chain: without it one nil dereference in any handler or
 // later interceptor takes the whole process down, and a gRPC server hosts every
 // internal call a service serves.
-func recoveryInterceptor(log *zap.Logger) grpc.UnaryServerInterceptor {
+func recoveryInterceptor(log *slog.Logger) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
 		defer func() {
 			if r := recover(); r != nil {
-				log.Error("panic in grpc handler",
-					zap.String("method", info.FullMethod),
-					zap.Any("panic", r),
-					zap.ByteString("stack", debug.Stack()))
+				log.ErrorContext(ctx, "panic in grpc handler",
+					slog.String("method", info.FullMethod),
+					slog.Any("panic", r),
+					slog.String("stack", string(debug.Stack())))
 				err = status.Error(codes.Internal, "internal error")
 				resp = nil
 			}
@@ -102,20 +103,43 @@ func recoveryInterceptor(log *zap.Logger) grpc.UnaryServerInterceptor {
 	}
 }
 
+// requestIDKey is the metadata key a caller's request id arrives under: the
+// HTTP header X-Request-ID, lower-cased as gRPC metadata keys are.
+const requestIDKey = "x-request-id"
+
+// maxRequestIDLen bounds a caller-supplied id, as the HTTP stack does: long
+// enough for any real id, short enough that it cannot bloat every log line.
+const maxRequestIDLen = 128
+
+// correlationInterceptor adds the caller's request id, when it sent one, to the
+// call's log correlation attributes (platform/observability/log.With). Every
+// line logged under the call, by the platform or the handler, then joins the
+// HTTP request that caused it. Trace and span ids need nothing here: the log
+// pipeline reads them from the span the gRPC stats handler started.
+func correlationInterceptor() grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		md, _ := metadata.FromIncomingContext(ctx)
+		if ids := md.Get(requestIDKey); len(ids) > 0 && ids[0] != "" && len(ids[0]) <= maxRequestIDLen {
+			ctx = dxlog.With(ctx, slog.String("request_id", ids[0]))
+		}
+		return handler(ctx, req)
+	}
+}
+
 // loggingInterceptor records one line per call at debug, and errors at warn.
-func loggingInterceptor(log *zap.Logger) grpc.UnaryServerInterceptor {
+func loggingInterceptor(log *slog.Logger) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		start := time.Now()
 		resp, err := handler(ctx, req)
-		fields := []zap.Field{
-			zap.String("method", info.FullMethod),
-			zap.Duration("took", time.Since(start)),
-			zap.String("code", status.Code(err).String()),
+		attrs := []slog.Attr{
+			slog.String("method", info.FullMethod),
+			slog.Duration("took", time.Since(start)),
+			slog.String("code", status.Code(err).String()),
 		}
 		if err != nil {
-			log.Warn("grpc call failed", append(fields, zap.Error(err))...)
+			log.LogAttrs(ctx, slog.LevelWarn, "grpc call failed", append(attrs, dxlog.Err(err))...)
 		} else {
-			log.Debug("grpc call", fields...)
+			log.LogAttrs(ctx, slog.LevelDebug, "grpc call", attrs...)
 		}
 		return resp, err
 	}

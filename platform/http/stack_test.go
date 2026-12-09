@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"go.uber.org/zap"
-
 	httpx "github.com/datakaveri/dx-common-go/platform/http"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
 )
@@ -23,9 +21,6 @@ import (
 
 func stackRouter(t *testing.T, spec httpx.RouterSpec, sets ...httpx.RouteSet) http.Handler {
 	t.Helper()
-	if spec.Logger == nil {
-		spec.Logger = zap.NewNop()
-	}
 	return httpx.NewRouter(spec, sets...)
 }
 

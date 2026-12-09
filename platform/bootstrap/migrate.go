@@ -3,10 +3,10 @@ package bootstrap
 import (
 	"context"
 	"fmt"
-
-	"go.uber.org/zap"
+	"log/slog"
 
 	dxmigrate "github.com/datakaveri/dx-common-go/database/postgres/migrate"
+	"github.com/datakaveri/dx-common-go/logging"
 	"github.com/datakaveri/dx-common-go/platform/config"
 )
 
@@ -24,7 +24,7 @@ import (
 //
 // The runner opens and closes its own connection, so nothing is left holding a
 // migration-scoped session once the schema is current.
-func runMigrations(_ context.Context, deps Deps, base config.Base, log *zap.Logger, bootMode string) error {
+func runMigrations(ctx context.Context, deps Deps, base config.Base, log *slog.Logger, bootMode string) error {
 	m := deps.Migrations
 	if m == nil || deps.Postgres == nil {
 		// Migrations without a database is a wiring mistake worth naming rather
@@ -69,7 +69,7 @@ func runMigrations(_ context.Context, deps Deps, base config.Base, log *zap.Logg
 		TableName:  m.Table,
 		SearchPath: deps.Postgres.Config.SearchPath,
 	}
-	if err := dxmigrate.Run(cfg, m.FS, m.Dir, log); err != nil {
+	if err := dxmigrate.Run(cfg, m.FS, m.Dir, logging.ToZapContext(ctx, log)); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
 	return nil

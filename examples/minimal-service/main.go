@@ -1,194 +1,140 @@
-// Command minimal-service is the reference wiring for a CDPG Go service on
-// dx-common-go. It is intentionally tiny — one table, one endpoint — but it
-// exercises the whole framework path in the canonical order, so a new service
-// can be bootstrapped by copy-and-rename:
+// Command minimal-service is the reference wiring for a DX Go service on
+// dx-common-go. It is deliberately tiny (one table, one endpoint, one
+// background worker) so it reads as a template to copy and rename, and it is
+// built in CI so the template cannot rot.
 //
-//	config → observability → migrations → pool(+tracers) → repository →
-//	outbox + scheduler → middleware.Standard(WithTracing) → health → serve
+// It shows the one way to do each thing:
 //
-// It lives in a separate Go module (examples/) so its demo-only dependencies
-// stay out of the library, and it is compiled in CI so the template can't rot.
+//   - bootstrap owns the start-up order: config, logger, telemetry,
+//     migrations, the database pool, then Wire, then serve and shut down.
+//   - The service imports only the standard library and dx-common-go. No
+//     logging, router or database driver package appears here, so any of
+//     them can change inside the SDK without this file changing.
+//   - Logging is log/slog. The logger is app.Logger (also slog.Default). Every
+//     line is logged with a *Context method, so it carries the request id,
+//     trace id, user id or worker name from the context, and errors are
+//     logged with dxlog.Err.
+//
+// It lives in a separate Go module (examples/) so its demo-only code stays out
+// of the library's dependency graph.
 package main
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
-	"os"
-	"os/signal"
-	"strconv"
-	"syscall"
 	"time"
 
-	"github.com/exaring/otelpgx"
-	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"go.uber.org/zap"
-
-	dxconfig "github.com/datakaveri/dx-common-go/config"
-	dxclient "github.com/datakaveri/dx-common-go/database/postgres/client"
-	dxmigrate "github.com/datakaveri/dx-common-go/database/postgres/migrate"
-	"github.com/datakaveri/dx-common-go/database/postgres/query"
-	"github.com/datakaveri/dx-common-go/database/postgres/repository"
-	dxerrors "github.com/datakaveri/dx-common-go/errors"
-	"github.com/datakaveri/dx-common-go/health"
-	"github.com/datakaveri/dx-common-go/httpserver"
-	"github.com/datakaveri/dx-common-go/messaging/outbox"
-	dxmw "github.com/datakaveri/dx-common-go/middleware"
-	"github.com/datakaveri/dx-common-go/observability"
-	dxresp "github.com/datakaveri/dx-common-go/response"
-	"github.com/datakaveri/dx-common-go/scheduler"
+	"github.com/datakaveri/dx-common-go/platform/bootstrap"
+	dxconfig "github.com/datakaveri/dx-common-go/platform/config"
+	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
+	httpx "github.com/datakaveri/dx-common-go/platform/http"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
-// Config is loaded once at boot. Every field comes from the shared config
-// loader — reuse dxclient.Config for Postgres rather than redeclaring it.
+// Config embeds the platform's Base (log_level, log_format, server, grpc,
+// openapi, observability) and adds what is this service's own.
 type Config struct {
-	ServerPort   string          `mapstructure:"server_port"`
-	SchemaMode   string          `mapstructure:"schema_mode"`
-	OTelEndpoint string          `mapstructure:"otel_endpoint"`
-	Postgres     dxclient.Config `mapstructure:"postgres"`
+	dxconfig.Base `mapstructure:",squash"`
+
+	Postgres dxsql.Config `mapstructure:"postgres"`
 }
 
-// widget is the demo domain row. The `db` tags drive pgx struct scanning.
+// widget is the demo domain row. The `db` tags drive the repository's
+// projection and scanning, so the struct and the SELECT cannot drift apart.
 type widget struct {
-	ID        string    `db:"id"`
-	Name      string    `db:"name"`
-	Status    string    `db:"status"`
-	CreatedAt time.Time `db:"created_at"`
-	UpdatedAt time.Time `db:"updated_at"`
+	ID        string    `db:"id" json:"id"`
+	Name      string    `db:"name" json:"name"`
+	Status    string    `db:"status" json:"status"`
+	CreatedAt time.Time `db:"created_at" json:"createdAt"`
+	UpdatedAt time.Time `db:"updated_at" json:"updatedAt"`
 }
 
-// widgetRepo is the whole repository: embed repository.Base and add only the
-// domain methods you need. Every inherited CRUD/query/paging call is already
-// transaction-propagation-aware.
-type widgetRepo struct {
-	*repository.Base[widget]
-}
-
-func newWidgetRepo(pool *pgxpool.Pool) *widgetRepo {
-	return &widgetRepo{
-		repository.New[widget](pool,
-			repository.WithTable[widget]("widgets"),
-			repository.WithID[widget]("id"),
-		),
-	}
-}
+// urns is this service's URN namespace: responses are typed urn:dx:minimal:….
+const urns = httpx.URNSpace("minimal")
 
 func main() {
-	logger, _ := zap.NewProduction()
-	defer logger.Sync() //nolint:errcheck
+	bootstrap.Run(bootstrap.Spec[Config]{
+		Name:    "minimal-service",
+		Version: "v0.0.0-example",
+		Config: dxconfig.Options{
+			Defaults: map[string]any{
+				"postgres.dsn": "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
+			},
+		},
 
-	cfg, err := dxconfig.LoadService[Config](dxconfig.ServiceOptions{
-		EnvPrefix: "DX",
-		Defaults: map[string]any{
-			"server_port":  "8080",
-			"schema_mode":  dxmigrate.ModeMigrate,
-			"postgres.dsn": "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
+		// What bootstrap opens before Wire runs. Migrations run first, so no
+		// repository is handed a pool whose schema is not yet current.
+		Deps: func(cfg *Config) bootstrap.Deps {
+			return bootstrap.Deps{
+				Migrations: bootstrap.Migrations(migrations, "migrations", "schema_migrations_minimal"),
+				Postgres:   bootstrap.Required(cfg.Postgres),
+			}
+		},
+
+		// The only service-specific step: build the object graph from ready
+		// infrastructure and return the HTTP handler.
+		Wire: func(_ context.Context, app *bootstrap.App[Config]) (http.Handler, error) {
+			repo := dxsql.NewRepo[widget](app.DB, dxsql.WithTable[widget]("widgets"))
+			svc := &widgets{repo: repo, log: app.Logger}
+
+			// A background worker. Its context names it ("worker":
+			// "widget-census") on every line, and bootstrap stops it after
+			// the server has drained.
+			app.Background("widget-census", svc.census)
+
+			return httpx.NewRouter(httpx.RouterSpec{
+				Base:   "/",
+				URNs:   urns,
+				Health: app.Health,
+			}, httpx.Routes("/widgets",
+				httpx.GET("", httpx.Handle(svc.list, httpx.WithURNs(urns)), httpx.Public()),
+			)), nil
 		},
 	})
-	if err != nil {
-		logger.Fatal("load config", zap.Error(err))
-	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	// 1. Observability — wires the OTel SDK, or no-ops when no endpoint is
-	//    configured. Every downstream tracer (pool, middleware) reads from it.
-	shutdown, err := observability.Init(ctx, observability.Config{
-		ServiceName: "minimal-service",
-		Endpoint:    cfg.OTelEndpoint,
-	})
-	if err != nil {
-		logger.Fatal("init observability", zap.Error(err))
-	}
-	defer shutdown(context.Background()) //nolint:errcheck
-
-	// 2. Migrations — this service owns widgets + widget_outbox, tracked in
-	//    its own history table (shared-DB convention).
-	if err := dxmigrate.Run(dxmigrate.Config{
-		Mode:      cfg.SchemaMode,
-		DSN:       cfg.Postgres.DSN,
-		TableName: "schema_migrations_minimal",
-	}, migrations, "migrations", logger); err != nil {
-		logger.Fatal("run migrations", zap.Error(err))
-	}
-
-	// 3. Pool with tracers — OTel spans + a 200ms slow-query log, composed onto
-	//    pgx's single Tracer slot so DSL, sqlc, and raw paths are all covered.
-	pool, err := dxclient.NewPool(cfg.Postgres, dxclient.WithTracers(
-		otelpgx.NewTracer(),
-		&dxclient.SlowQueryTracer{Threshold: 200 * time.Millisecond, Logger: logger},
-	))
-	if err != nil {
-		logger.Fatal("connect postgres", zap.Error(err))
-	}
-	defer pool.Close()
-
-	// 4. Repository — domain methods only; CRUD/query come from Base.
-	repo := newWidgetRepo(pool)
-
-	// 5. Transactional outbox + in-process scheduler — durable at-least-once
-	//    event publishing without a distributed transaction. WithSingleton
-	//    means only one replica drains at a time (advisory try-lock).
-	store := outbox.NewPGStore(pool, "widget_outbox")
-	dispatcher := outbox.NewDispatcher(store, demoPublish(logger), logger, outbox.WithInterval(5*time.Second))
-	sched := scheduler.New(logger)
-	sched.Register(dispatcher.Job("minimal-widget-outbox"), scheduler.WithSingleton(pool))
-	go func() {
-		// Start blocks until ctx is cancelled (SIGINT/SIGTERM), then drains.
-		if err := sched.Start(ctx); err != nil {
-			logger.Error("scheduler stopped", zap.Error(err))
-		}
-	}()
-
-	// 6. HTTP — the standard middleware stack with tracing enabled, health
-	//    probes, and one demo handler. The service writer tags responses with
-	//    this service's URN prefix.
-	writer := dxresp.NewServiceWriter("urn:dx:minimal:")
-	r := chi.NewRouter()
-	dxmw.Standard(logger, 30*time.Second, dxmw.WithTracing())(r)
-
-	hh := health.NewHandler()
-	hh.Register("database", health.NewPgxPoolChecker(pool))
-	r.Get("/healthz/live", hh.Live)
-	r.Get("/healthz/ready", hh.Ready)
-
-	r.Get("/widgets", listWidgets(repo, writer, logger))
-
-	// 7. Serve — blocks until SIGINT/SIGTERM, then drains in-flight requests;
-	//    the same signal cancels ctx, stopping the scheduler.
-	srvCfg := httpserver.DefaultConfig()
-	if p, perr := strconv.Atoi(cfg.ServerPort); perr == nil {
-		srvCfg.Port = p
-	}
-	logger.Info("minimal-service starting", zap.String("port", cfg.ServerPort))
-	if err := httpserver.New(srvCfg, r, logger).Start(); err != nil {
-		logger.Fatal("server error", zap.Error(err))
-	}
 }
 
-// listWidgets returns the newest widgets first — a one-liner over the embedded
-// Base, with the shared response envelope and error taxonomy.
-func listWidgets(repo *widgetRepo, w *dxresp.ServiceWriter, logger *zap.Logger) http.HandlerFunc {
-	return func(rw http.ResponseWriter, r *http.Request) {
-		items, err := repo.FindAllOrdered(r.Context(), nil, []query.OrderBy{{Column: "created_at", Desc: true}})
-		if err != nil {
-			dxerrors.WriteServerError(rw, err, func(e error) {
-				logger.Error("list widgets", zap.Error(e))
-			})
-			return
-		}
-		w.Success(rw, items, "widgets", "listed widgets")
-	}
+// widgets is the service layer. It holds a *slog.Logger like any other
+// dependency: passed in, never fetched from a global or a context.
+type widgets struct {
+	repo *dxsql.Repo[widget]
+	log  *slog.Logger
 }
 
-// demoPublish stands in for a real broker publish — the outbox.Dispatcher's
-// callback. A production service returns rabbitmq.ReliablePublisher.Publish
-// here (with Confirms enabled, so MarkSent only fires once the broker has it).
-func demoPublish(logger *zap.Logger) outbox.Publish {
-	return func(ctx context.Context, row outbox.Row) error {
-		logger.Info("outbox row published (demo — no real broker)",
-			zap.String("action", row.Action), zap.Int("attempts", row.Attempts))
-		return nil
+// list returns the newest widgets first. The handler signature is
+// func(ctx, Req) (Res, error): binding, the response envelope and error
+// mapping belong to platform/http.
+func (s *widgets) list(ctx context.Context, _ httpx.None) ([]widget, error) {
+	items, err := s.repo.All().Order(dxsql.Desc("created_at")).Limit(50).Find(ctx)
+	if err != nil {
+		// No log line here: platform/http logs a failed request once, with its
+		// request id and status, at the level the error deserves.
+		return nil, err
+	}
+	// Debug, with the context: this line carries request_id and trace_id
+	// without the handler naming either.
+	s.log.DebugContext(ctx, "widgets listed", slog.Int("count", len(items)))
+	return items, nil
+}
+
+// census logs the widget count once a minute until ctx is cancelled.
+func (s *widgets) census(ctx context.Context) error {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+			n, err := s.repo.All().Count(ctx)
+			if err != nil {
+				// dxlog.Err is the one way to log an error: the pipeline adds
+				// what it knows about it (the dependency, the gRPC code, a
+				// timeout) and masks credentials in its text.
+				s.log.WarnContext(ctx, "widget census failed", dxlog.Err(err))
+				continue
+			}
+			s.log.InfoContext(ctx, "widget census", slog.Int64("widgets", n))
+		}
 	}
 }

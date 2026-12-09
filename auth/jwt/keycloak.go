@@ -10,6 +10,8 @@ import (
 	keyfunc "github.com/MicahParks/keyfunc/v3"
 	gojwt "github.com/golang-jwt/jwt/v5"
 	"golang.org/x/time/rate"
+
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // defaultRefreshInterval refreshes the JWKS every five minutes when the config
@@ -82,7 +84,7 @@ func NewKeycloakJWKS(cfg Config) (*KeycloakJWKS, error) {
 			// must be visible, or a rotation the service can no longer follow
 			// (and the failed FIRST fetch, which this also reports) looks like a
 			// run of "invalid signature" 401s with no named cause.
-			slog.Default().ErrorContext(c, "JWKS refresh failed", "url", cfg.JwksURL, "error", err)
+			slog.Default().ErrorContext(c, "JWKS refresh failed", slog.String("url", cfg.JwksURL), dxlog.Err(err))
 		},
 		// NoErrorReturnFirstHTTPReq: boot even if the first fetch fails. See the
 		// constructor doc — the goroutine keeps retrying and recovers on the

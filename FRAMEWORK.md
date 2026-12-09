@@ -1,5 +1,9 @@
 # dx-common-go — Framework Architecture
 
+> **Superseded: this describes the previous (legacy) generation of dx-common-go.** New code uses the `platform/`
+> packages: see the README and the dx-common-go-docs site. The packages described here still build for services not
+> yet migrated and are removed in roadmap Phase 6.
+
 The internal application framework for every CDPG Go microservice. Philosophy:
 **Spring-Boot intent (the framework owns infrastructure; services own business
 logic), Go-idiomatic execution** — composition, generics, functional options,

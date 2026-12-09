@@ -2,67 +2,64 @@ package bootstrap
 
 import (
 	"io"
+	"log/slog"
 	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
+
+	"github.com/datakaveri/dx-common-go/platform/config"
 )
 
-// TestNewLoggerRedactsProhibitedFields is the bootstrap-side half of the CI-3
-// privacy canary (logging.TestRedactingCore_PrivacyCanary covers the shared
-// wrapper in isolation): it proves the WIRING in this package's own newLogger
-// — not just the shared logic — by capturing the real stderr sink every
-// bootstrap.Run service writes through.
-//
-// zap's production config resolves the "stderr" output path by reading the
-// os.Stderr variable when Build() runs, so swapping it for a pipe before
-// calling newLogger and restoring it after is enough to intercept the
-// encoded line without touching newLogger itself.
-func TestNewLoggerRedactsProhibitedFields(t *testing.T) {
+// captureStderr runs fn with os.Stderr swapped for a pipe and returns what was
+// written. The logger resolves its default output when it is built, so the
+// swap must cover newLogger as well as the log call.
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
 	r, w, err := os.Pipe()
 	require.NoError(t, err)
 	orig := os.Stderr
 	os.Stderr = w
+	defer func() { os.Stderr = orig }()
 
-	logger, buildErr := newLogger("info", logFormatJSON, "svc", "v1")
-	require.NoError(t, buildErr)
-	logger.Info("upstream call",
-		zap.String("authorization", "Bearer super-secret-token"),
-		zap.String("route", "/policies"),
-	)
-	_ = logger.Sync()
+	fn()
 
-	os.Stderr = orig
 	require.NoError(t, w.Close())
 	out, err := io.ReadAll(r)
 	require.NoError(t, err)
+	return string(out)
+}
 
-	got := string(out)
+// TestNewLoggerRedactsProhibitedFields is the bootstrap-side half of the CI-3
+// privacy canary (platform/observability/log covers the pipeline in
+// isolation): it proves the WIRING, through the real stderr sink every
+// bootstrap.Run service writes to.
+func TestNewLoggerRedactsProhibitedFields(t *testing.T) {
+	got := captureStderr(t, func() {
+		logger, err := newLogger(config.Base{LogLevel: "info", LogFormat: "json"}, "svc", "v1")
+		require.NoError(t, err)
+		logger.Info("upstream call",
+			slog.String("authorization", "Bearer super-secret-token"),
+			slog.String("route", "/policies"),
+		)
+	})
+
 	assert.NotContains(t, got, "super-secret-token", "a bootstrap.Run service must never write a bearer credential to stderr")
 	assert.NotContains(t, got, "authorization", "the prohibited key itself must not reach the encoded line")
 	assert.Contains(t, got, "/policies", "a non-prohibited field must still be logged")
+	assert.Contains(t, got, `"service":"svc"`, "every JSON line names its service")
 }
 
 // An ERROR line is one line. zap's production default attached a full stack
 // trace to every ERROR, so one expected "dependency down" became ~80 lines.
 func TestNewLoggerPutsNoStackOnErrors(t *testing.T) {
-	r, w, err := os.Pipe()
-	require.NoError(t, err)
-	orig := os.Stderr
-	os.Stderr = w
+	got := captureStderr(t, func() {
+		logger, err := newLogger(config.Base{LogLevel: "info", LogFormat: "json"}, "svc", "v1")
+		require.NoError(t, err)
+		logger.Error("request failed", slog.String("dependency", "apis.user"))
+	})
 
-	logger, buildErr := newLogger("info", logFormatJSON, "svc", "v1")
-	require.NoError(t, buildErr)
-	logger.Error("request failed", zap.String("dependency", "apis.user"))
-	_ = logger.Sync()
-
-	os.Stderr = orig
-	require.NoError(t, w.Close())
-	out, err := io.ReadAll(r)
-	require.NoError(t, err)
-
-	assert.Contains(t, string(out), "request failed")
-	assert.NotContains(t, string(out), `"stacktrace"`, "ERROR lines must not carry a stack trace")
+	assert.Contains(t, got, "request failed")
+	assert.NotContains(t, got, `"stacktrace"`, "ERROR lines must not carry a stack trace")
 }

@@ -2,11 +2,14 @@ package client
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"go.uber.org/zap"
 
+	"github.com/datakaveri/dx-common-go/logging"
 	"github.com/datakaveri/dx-common-go/platform/authz/decision"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // Shadow runs an AuthZEN evaluation ALONGSIDE the legacy decision and reports
@@ -21,7 +24,7 @@ type Shadow struct {
 	eval    Evaluator
 	timeout time.Duration
 	onDiff  func(ShadowResult)
-	log     *zap.Logger
+	log     *slog.Logger
 }
 
 // ShadowResult is one comparison outcome.
@@ -37,14 +40,16 @@ type ShadowResult struct {
 
 // NewShadow builds a shadow comparator. onDiff (may be nil) is called for every
 // comparison — wire it to a metric/counter. timeout<=0 defaults to 2s.
+//
+// Pass a nil log: divergences then go to the platform logger that bootstrap
+// installs (slog.Default). The parameter is still a *zap.Logger so existing
+// callers keep compiling; a non-nil one is used through the bridge. It is
+// removed in roadmap Phase 5.
 func NewShadow(eval Evaluator, timeout time.Duration, log *zap.Logger, onDiff func(ShadowResult)) *Shadow {
 	if timeout <= 0 {
 		timeout = 2 * time.Second
 	}
-	if log == nil {
-		log = zap.NewNop()
-	}
-	return &Shadow{eval: eval, timeout: timeout, onDiff: onDiff, log: log}
+	return &Shadow{eval: eval, timeout: timeout, onDiff: onDiff, log: logging.ToSlog(log)}
 }
 
 // Compare launches a background AuthZEN evaluation and compares it to the legacy
@@ -64,8 +69,8 @@ func (s *Shadow) Compare(legacy bool, req decision.EvaluationRequest) {
 			// legacy result.
 			res.Err = err
 			res.Diverged = true
-			s.log.Warn("authzen shadow evaluation failed",
-				zap.Bool("legacy_allow", legacy), zap.Error(err))
+			s.log.WarnContext(ctx, "authzen shadow evaluation failed",
+				slog.Bool("legacy_allow", legacy), dxlog.Err(err))
 			s.emit(res)
 			return
 		}
@@ -75,13 +80,13 @@ func (s *Shadow) Compare(legacy bool, req decision.EvaluationRequest) {
 		}
 		res.Diverged = res.AuthZEN != res.Legacy
 		if res.Diverged {
-			s.log.Warn("authzen shadow divergence",
-				zap.Bool("legacy_allow", res.Legacy),
-				zap.Bool("authzen_allow", res.AuthZEN),
-				zap.String("reason_code", string(res.ReasonCode)),
-				zap.String("subject", req.Subject.ID),
-				zap.String("action", req.Action.Name),
-				zap.String("resource", req.Resource.Type+":"+req.Resource.ID))
+			s.log.WarnContext(ctx, "authzen shadow divergence",
+				slog.Bool("legacy_allow", res.Legacy),
+				slog.Bool("authzen_allow", res.AuthZEN),
+				slog.String("reason_code", string(res.ReasonCode)),
+				slog.String("subject", req.Subject.ID),
+				slog.String("action", req.Action.Name),
+				slog.String("resource", req.Resource.Type+":"+req.Resource.ID))
 		}
 		s.emit(res)
 	}()

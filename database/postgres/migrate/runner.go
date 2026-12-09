@@ -7,6 +7,8 @@ import (
 
 	"github.com/golang-migrate/migrate/v4"
 	"go.uber.org/zap"
+
+	"github.com/datakaveri/dx-common-go/logging"
 )
 
 // Run applies every pending migration under dir (an embedded directory of
@@ -18,9 +20,7 @@ func Run(cfg Config, fsys fs.FS, dir string, logger *zap.Logger) error {
 	if cfg.Mode != ModeMigrate {
 		return nil
 	}
-	if logger == nil {
-		logger = zap.NewNop()
-	}
+	logger = logging.AsZap(logger) // nil: the platform logger
 
 	m, closeFn, err := open(cfg, fsys, dir)
 	if err != nil {

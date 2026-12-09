@@ -2,12 +2,10 @@ package bootstrap
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
-
-	"go.uber.org/zap"
-
 	"testing/fstest"
 
 	dxmigrate "github.com/datakaveri/dx-common-go/database/postgres/migrate"
@@ -39,7 +37,7 @@ func migrationDeps() Deps {
 }
 
 func TestSchemaModeIsRequiredWhenMigrationsAreDeclared(t *testing.T) {
-	err := runMigrations(context.Background(), migrationDeps(), config.Base{}, zap.NewNop(), modeServe)
+	err := runMigrations(context.Background(), migrationDeps(), config.Base{}, slog.New(slog.DiscardHandler), modeServe)
 	if err == nil {
 		t.Fatal("an unset schema_mode must fail the boot, not silently apply DDL from every replica")
 	}
@@ -56,7 +54,7 @@ func TestSchemaModeNoneAppliesNothing(t *testing.T) {
 	// ModeNone must not even dial — the DSN here is a closed port, so a runner
 	// that connected before checking the mode would fail instead of returning.
 	base := config.Base{SchemaMode: dxmigrate.ModeNone}
-	if err := runMigrations(context.Background(), migrationDeps(), base, zap.NewNop(), modeServe); err != nil {
+	if err := runMigrations(context.Background(), migrationDeps(), base, slog.New(slog.DiscardHandler), modeServe); err != nil {
 		t.Fatalf("schema_mode=none must be a no-op that does not touch the database: %v", err)
 	}
 }
@@ -74,7 +72,7 @@ func TestSchemaModeNoneAppliesNothing(t *testing.T) {
 func TestMigrateOnlyModeIgnoresSchemaMode(t *testing.T) {
 	for _, schemaMode := range []string{"", dxmigrate.ModeNone, dxmigrate.ModeMigrate} {
 		base := config.Base{SchemaMode: schemaMode}
-		err := runMigrations(context.Background(), migrationDeps(), base, zap.NewNop(), modeMigrateOnly)
+		err := runMigrations(context.Background(), migrationDeps(), base, slog.New(slog.DiscardHandler), modeMigrateOnly)
 		// It must get as far as DIALLING — that is the proof it decided to
 		// migrate. The dial fails because the port is closed, which is the
 		// expected outcome here and the thing a no-op would not produce.

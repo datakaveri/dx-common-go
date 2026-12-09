@@ -90,6 +90,10 @@ type redactingCore struct {
 // the encoder — the technical control behind S13.2. Wire it once, at logger
 // construction (logging.New, platform/bootstrap's newLogger); nothing else in
 // a service needs to change, and nothing a handler logs can bypass it.
+//
+// Deprecated: the platform pipeline (platform/observability/log) redacts every
+// line itself, including lines from the zap bridge. Only a zap logger built
+// outside dx-common-go still needs this.
 func NewRedactingCore(core zapcore.Core) zapcore.Core {
 	return &redactingCore{Core: core}
 }

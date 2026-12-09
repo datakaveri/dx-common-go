@@ -18,12 +18,28 @@ linters:
     - gosec
     - misspell
     - rowserrcheck
+    - sloglint
   settings:
     errcheck:
       check-type-assertions: true
     gosec:
       excludes:
         - G115
+    # How the SDK logs (ADR-0001). The same settings ship to services in the
+    # lint kit, so the SDK is held to what it asks of them.
+    sloglint:
+      # Typed attributes only (slog.String, dxlog.Err): no alternating
+      # key/value arguments, which compile with a missing value and log
+      # "!BADKEY".
+      attr-only: true
+      # A *Context method wherever a context is in scope, so the line gets the
+      # request_id, trace_id and the rest of the correlation from it.
+      context: scope
+      # The message names the event; the variable parts are attributes, so a
+      # query by message finds every occurrence.
+      static-msg: true
+      msg-style: lowercased
+      key-naming-case: snake
     depguard:
       rules:
         # ── Driver containment ────────────────────────────────────────────
@@ -90,6 +106,70 @@ linters:
             - pkg: github.com/redis/go-redis
               desc: "use platform/cache (Cache, NS, Mutex, Limiter); Redis is an implementation detail. See PLATFORM-ARCHITECTURE.md §5.2."
 
+        # ── Logging (ADR-0001) ────────────────────────────────────────────
+        # The SDK logs through log/slog to the pipeline in
+        # platform/observability/log. zap remains only in the deprecated
+        # bridge (logging/) and in the files below, which still have a zap
+        # type in a public signature or are legacy packages deleted in Phase 6.
+        # THIS LIST ONLY SHRINKS: a file leaves it when its zap goes, and a
+        # new file never joins it.
+        zap-only-in-bridge:
+          files:
+            - "$all"
+            - "!**/logging/**"
+            - "!**/examples/**"
+            - "!**/auditing/publisher.go"
+            - "!**/auth/appid/revocation.go"
+            - "!**/auth/appid/revocation_test.go"
+            - "!**/database/elasticsearch/client/config.go"
+            - "!**/database/elasticsearch/client/instrument.go"
+            - "!**/database/elasticsearch/indexing/worker.go"
+            - "!**/database/postgres/client/client_integration_test.go"
+            - "!**/database/postgres/client/slowquerytracer.go"
+            - "!**/database/postgres/client/slowquerytracer_test.go"
+            - "!**/database/postgres/migrate/runner.go"
+            - "!**/dxtest/containers/postgres.go"
+            - "!**/httpserver/server.go"
+            - "!**/httpserver/server_test.go"
+            - "!**/messaging/outbox/dispatcher.go"
+            - "!**/messaging/rabbitmq/config.go"
+            - "!**/messaging/rabbitmq/consumer.go"
+            - "!**/messaging/rabbitmq/reliable_publisher.go"
+            - "!**/messaging/rabbitmq/runner.go"
+            - "!**/middleware/audit.go"
+            - "!**/middleware/ginadapter_test.go"
+            - "!**/middleware/logging.go"
+            - "!**/middleware/middleware_test.go"
+            - "!**/middleware/recovery.go"
+            - "!**/middleware/standard.go"
+            - "!**/middleware/tracing.go"
+            - "!**/notify/email/email.go"
+            - "!**/notify/email/sender.go"
+            - "!**/platform/authz/client/shadow.go"
+            - "!**/platform/bootstrap/bootstrap.go"
+            - "!**/platform/events/amqp/amqp.go"
+            - "!**/platform/grpc/server/server.go"
+            - "!**/platform/http/requestlog_test.go"
+            - "!**/platform/http/router.go"
+            - "!**/scheduler/runner.go"
+            - "!**/scheduler/runner_log_test.go"
+            - "!**/scheduler/runner_test.go"
+          deny:
+            - pkg: go.uber.org/zap
+              desc: "log through log/slog; the logger is App.Logger, or slog.Default where none is passed. See platform/observability/log and ADR-0001."
+
+        # The standard log package writes bare messages: no level, no
+        # attributes, no context. Bootstrap routes them into the slog pipeline
+        # so a library's lines are not lost, but SDK code never writes one.
+        # There is one way to log.
+        no-std-log:
+          files:
+            - "$all"
+            - "!**/examples/**"
+          deny:
+            - pkg: "log$"
+              desc: "use log/slog with a *Context method. See platform/observability/log."
+
         # ── Layering ──────────────────────────────────────────────────────
         # L0 is the kernel: it may import stdlib and nothing else from the
         # platform. This is what keeps errors/paging/config/identity free of
@@ -129,6 +209,18 @@ linters:
           - errcheck
           - gosec
         path: _test\.go
+      # The SDK's own packages use the deprecated zap bridge to keep their
+      # deprecated signatures working; services, which should move off it,
+      # still get the warning.
+      - linters:
+          - staticcheck
+        text: "SA1019: github.com/datakaveri/dx-common-go/logging"
+      # Tests log through slog.Default on purpose: it is the platform logger
+      # the code under test falls back to.
+      - linters:
+          - sloglint
+        path: _test\.go
+        text: "global logger"
     paths:
       - third_party$
       - builtin$

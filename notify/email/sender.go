@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
+	"github.com/datakaveri/dx-common-go/logging"
 	"github.com/datakaveri/dx-common-go/messaging/rabbitmq"
 )
 
@@ -43,15 +44,18 @@ type Sender struct {
 // emailType when empty); otherwise
 // to cfg.Queue (DefaultQueue when empty) on the default exchange. Only
 // Enabled, Exchange, RoutingKey and Queue are used; the template fields belong to Request.
+//
+// Pass a nil logger: the Sender then logs to the platform logger that
+// bootstrap installs (slog.Default). The parameter stays a *zap.Logger, not
+// generic like NewNotifier's, because existing callers pass a literal nil,
+// which Go cannot infer a type from; a non-nil zap logger still works. It is
+// removed in roadmap Phase 5.
 func NewSender(cfg Config, pub EventPublisher, source string, logger *zap.Logger) *Sender {
 	if cfg.Queue == "" {
 		cfg.Queue = DefaultQueue
 	}
-	if logger == nil {
-		logger = zap.NewNop()
-	}
 	return &Sender{
-		cfg: cfg, pub: pub, source: source, logger: logger,
+		cfg: cfg, pub: pub, source: source, logger: logging.AsZap(logger),
 		now:   func() time.Time { return time.Now().UTC() },
 		newID: uuid.NewString,
 	}

@@ -1,14 +1,16 @@
-# Sample configuration for minimal-service. Every key can also be supplied via
-# environment (DX_SERVER_PORT, DX_POSTGRES_DSN, ...) thanks to the EnvPrefix.
-server_port: "8080"
+# Sample configuration for minimal-service. Every key can also be set from the
+# environment, unprefixed (LOG_LEVEL, SERVER_PORT, POSTGRES_DSN, ...).
 
-# migrate = apply this service's versioned migrations at boot; none = skip
-# (used while a service's tables are still Flyway-owned).
+# debug | info | warn | error. An unknown value fails the boot.
+log_level: info
+# auto (console at a terminal, JSON elsewhere) | console | json.
+log_format: auto
+
+server:
+  port: 8080
+
+# migrate = apply this service's versioned migrations at boot.
 schema_mode: migrate
-
-# Empty = tracing off (no-op). Point at an OTLP/gRPC collector to enable
-# distributed traces across HTTP, Postgres, Redis, Elasticsearch and RabbitMQ.
-otel_endpoint: ""
 
 postgres:
   dsn: "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"

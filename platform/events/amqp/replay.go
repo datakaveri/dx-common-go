@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"go.opentelemetry.io/otel/trace"
-	"go.uber.org/zap"
 
 	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
 )
@@ -267,8 +267,8 @@ func (b *Bus) ReplayQueue(ctx context.Context, dlq string, opts ReplayOptions) (
 			// Leave it and say so.
 			skipped = append(skipped, d)
 			res.Skipped = append(res.Skipped, msg)
-			b.log.Error("amqp: quarantined message has no original routing key; not replayed",
-				zap.String("dlq", dlq), zap.String("id", msg.MessageID))
+			b.log.ErrorContext(ctx, "amqp: quarantined message has no original routing key; not replayed",
+				slog.String("dlq", dlq), slog.String("id", msg.MessageID))
 			continue
 		}
 
@@ -301,9 +301,9 @@ func (b *Bus) ReplayQueue(ctx context.Context, dlq string, opts ReplayOptions) (
 				msg.MessageID, aerr)
 		}
 		res.Replayed++
-		b.log.Info("amqp: replayed quarantined event",
-			zap.String("dlq", dlq), zap.String("id", msg.MessageID),
-			zap.String("routing_key", key), zap.Int64("replays", msg.Replays+1))
+		b.log.InfoContext(ctx, "amqp: replayed quarantined event",
+			slog.String("dlq", dlq), slog.String("id", msg.MessageID),
+			slog.String("routing_key", key), slog.Int64("replays", msg.Replays+1))
 	}
 	return res, nil
 }
@@ -333,8 +333,8 @@ func (b *Bus) PurgeQueue(ctx context.Context, dlq string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("amqp: purge %s: %w", dlq, err)
 	}
-	b.log.Warn("amqp: PURGED quarantined events — they are gone",
-		zap.String("dlq", dlq), zap.Int("count", n))
+	b.log.WarnContext(ctx, "amqp: PURGED quarantined events — they are gone",
+		slog.String("dlq", dlq), slog.Int("count", n))
 	return n, nil
 }
 

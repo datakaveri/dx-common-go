@@ -46,8 +46,8 @@ type Runner struct {
 }
 
 // New constructs a Runner. logger must not be nil.
-func New(logger *zap.Logger, opts ...Option) *Runner {
-	r := &Runner{logger: logger}
+func New[L logging.Compat](logger L, opts ...Option) *Runner {
+	r := &Runner{logger: logging.AsZap(logger)}
 	for _, opt := range opts {
 		opt(r)
 	}

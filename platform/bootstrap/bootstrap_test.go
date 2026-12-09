@@ -3,20 +3,17 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
-
 	"github.com/datakaveri/dx-common-go/platform/config"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
+	"github.com/datakaveri/dx-common-go/platform/observability/log/logtest"
 )
 
 // These are white-box tests: serve() and runWorker() are the parts carrying the
@@ -27,11 +24,11 @@ type testConfig struct {
 	config.Base `mapstructure:",squash"`
 }
 
-func newApp(t *testing.T) (*App[testConfig], *observer.ObservedLogs) {
+func newApp(t *testing.T) (*App[testConfig], *logtest.Recorder) {
 	t.Helper()
-	core, logs := observer.New(zapcore.DebugLevel)
+	log, logs := logtest.New(t)
 	return &App[testConfig]{
-		Name: "test-svc", Log: zap.New(core), Health: health.New(),
+		Name: "test-svc", Logger: log, Health: health.New(),
 	}, logs
 }
 
@@ -43,19 +40,20 @@ func newApp(t *testing.T) (*App[testConfig], *observer.ObservedLogs) {
 // boot sequence being hand-written 18 times. bootstrap owns the order, so the
 // logger cannot precede config.
 func TestLoggerHonoursConfiguredLevel(t *testing.T) {
-	debug, err := newLogger("debug", logFormatJSON, "svc", "v1")
+	ctx := context.Background()
+	debug, err := newLogger(config.Base{LogLevel: "debug", LogFormat: "json"}, "svc", "v1")
 	if err != nil {
 		t.Fatalf("build debug logger: %v", err)
 	}
-	if !debug.Core().Enabled(zapcore.DebugLevel) {
+	if !debug.Enabled(ctx, slog.LevelDebug) {
 		t.Error("a debug logger must emit debug lines — this is the bug the three services have")
 	}
 
-	warn, err := newLogger("warn", logFormatJSON, "svc", "v1")
+	warn, err := newLogger(config.Base{LogLevel: "warn", LogFormat: "json"}, "svc", "v1")
 	if err != nil {
 		t.Fatalf("build warn logger: %v", err)
 	}
-	if warn.Core().Enabled(zapcore.InfoLevel) {
+	if warn.Enabled(ctx, slog.LevelInfo) {
 		t.Error("a warn logger must suppress info")
 	}
 }
@@ -63,7 +61,7 @@ func TestLoggerHonoursConfiguredLevel(t *testing.T) {
 // TestLoggerRejectsAnUnparseableLevel: the operator asked for something
 // specific, so silently running at info hides a config error.
 func TestLoggerRejectsAnUnparseableLevel(t *testing.T) {
-	if _, err := newLogger("verbose-ish", logFormatJSON, "svc", ""); err == nil {
+	if _, err := newLogger(config.Base{LogLevel: "verbose-ish", LogFormat: "json"}, "svc", ""); err == nil {
 		t.Error("an unparseable level must fail the boot, not fall back to info")
 	}
 }
@@ -208,8 +206,13 @@ func TestBackgroundWorkerRestarts(t *testing.T) {
 	}
 	cancel()
 
-	if got := logs.FilterMessage("background worker failed — restarting").Len(); got < 2 {
+	if got := logs.Count("background worker failed — restarting"); got < 2 {
 		t.Errorf("restart log lines = %d, want at least 2", got)
+	}
+	// The worker's lines name it, through the context, without the call
+	// site having to.
+	if e, ok := logs.Find("background worker failed — restarting"); !ok || e.Str("worker") != "consumer" {
+		t.Errorf("restart line worker = %q, want %q", e.Str("worker"), "consumer")
 	}
 }
 
@@ -282,14 +285,14 @@ func TestDepPolicy(t *testing.T) {
 // silently skipping the schema.
 func TestMigrationsWithoutADatabaseIsAWiringError(t *testing.T) {
 	deps := Deps{Migrations: Migrations(nil, "migrations", "schema_migrations_test")}
-	err := runMigrations(context.Background(), deps, config.Base{}, zap.NewNop(), modeServe)
+	err := runMigrations(context.Background(), deps, config.Base{}, slog.New(slog.DiscardHandler), modeServe)
 	if err == nil {
 		t.Error("declaring migrations with no Postgres dependency must be an error")
 	}
 }
 
 func TestNoMigrationsIsNotAnError(t *testing.T) {
-	if err := runMigrations(context.Background(), Deps{}, config.Base{}, zap.NewNop(), modeServe); err != nil {
+	if err := runMigrations(context.Background(), Deps{}, config.Base{}, slog.New(slog.DiscardHandler), modeServe); err != nil {
 		t.Errorf("a service with no migrations must boot: %v", err)
 	}
 }
@@ -327,40 +330,13 @@ func freePort(t *testing.T) int {
 	return port
 }
 
-// TestLoggerFormatResolution pins the three-way choice. auto is the default and
-// must not become console in a container: the format is what a log collector
-// parses, so getting it wrong off a terminal breaks ingestion silently.
-func TestLoggerFormatResolution(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
-	for _, tc := range []struct {
-		format string
-		want   bool
-	}{
-		{"json", false},
-		{"JSON", false},
-		{" console ", true},
-		{"nonsense", isTerminal(os.Stderr)}, // treated as auto
-		{"", isTerminal(os.Stderr)},
-	} {
-		if got := useConsole(tc.format); got != tc.want {
-			t.Errorf("useConsole(%q) = %v, want %v", tc.format, got, tc.want)
-		}
-	}
-
-	// Every format must still build, at every level — the logger is how a boot
-	// failure is reported, so it may not be the thing that fails.
-	for _, f := range []string{logFormatAuto, logFormatConsole, logFormatJSON} {
-		if _, err := newLogger("info", f, "svc", "v1"); err != nil {
+// TestLoggerAcceptsEveryFormat: the logger is how a boot failure is reported,
+// so it may not be the thing that fails. Which format auto picks, and that an
+// unknown one behaves as auto, is pinned in platform/observability/log.
+func TestLoggerAcceptsEveryFormat(t *testing.T) {
+	for _, f := range []string{"", "auto", "console", "json", "JSON", "nonsense"} {
+		if _, err := newLogger(config.Base{LogLevel: "info", LogFormat: f}, "svc", "v1"); err != nil {
 			t.Errorf("newLogger(format=%q): %v", f, err)
 		}
-	}
-}
-
-// TestColourRespectsNoColor: no-color.org is the convention every other CLI on
-// the machine follows, and presence alone is the signal — not a value.
-func TestColourRespectsNoColor(t *testing.T) {
-	t.Setenv("NO_COLOR", "")
-	if colour() {
-		t.Error("NO_COLOR set, even empty, must disable colour")
 	}
 }

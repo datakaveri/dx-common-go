@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -30,9 +29,6 @@ import (
 func serveTest(t *testing.T, opts Options, register ...Registrar) *grpc.ClientConn {
 	t.Helper()
 	lis := bufconn.Listen(1 << 20)
-	if opts.Log == nil {
-		opts.Log = zap.NewNop()
-	}
 	// Port is required by New but unused by ServeListener.
 	srv, err := New(Config{Port: 1}, opts, register...)
 	if err != nil {
@@ -79,7 +75,7 @@ func TestServer_ServesHealth(t *testing.T) {
 
 func TestServer_StopsOnContextCancel(t *testing.T) {
 	lis := bufconn.Listen(1 << 20)
-	srv, err := New(Config{Port: 1, ShutdownTimeout: time.Second}, Options{Log: zap.NewNop()})
+	srv, err := New(Config{Port: 1, ShutdownTimeout: time.Second}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

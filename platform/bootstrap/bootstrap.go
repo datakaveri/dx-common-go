@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -32,10 +33,12 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/datakaveri/dx-common-go/logging"
 	"github.com/datakaveri/dx-common-go/observability"
 	"github.com/datakaveri/dx-common-go/platform/config"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // Spec declares what a service needs.
@@ -147,8 +150,21 @@ func Migrations(fsys fs.FS, dir, table string) *MigrationSpec {
 // Every handle is an interface. No *pgxpool.Pool, *redis.Client or
 // *amqp.Connection is reachable from here.
 type App[C config.Configurer] struct {
-	Cfg     *C
-	Log     *zap.Logger
+	Cfg *C
+
+	// Logger is the service logger, built by platform/observability/log.New
+	// from log_level and log_format, and also installed as slog.Default, so a
+	// library logging through the standard log or slog packages lands in the
+	// same stream. Log with the *Context methods: the request id, trace id and
+	// other correlation attributes come from the context.
+	Logger *slog.Logger
+
+	// Log is Logger as a *zap.Logger: the same pipeline, format and redaction,
+	// for services not yet moved to slog.
+	//
+	// Deprecated: use Logger. Removed in roadmap Phase 5, with zap.
+	Log *zap.Logger
+
 	Name    string
 	Version string
 
@@ -311,14 +327,16 @@ func run[C config.Configurer](spec Spec[C]) error {
 	}
 
 	// 3. Logger. THE FIX: it cannot precede config, because bootstrap owns both.
-	log, err := newLogger(base.LogLevel, base.LogFormat, spec.Name, spec.Version)
+	//    It becomes slog.Default too, so every component given no logger, every
+	//    library on log or slog, and stray log.Printf calls all write here.
+	log, err := newLogger(base, spec.Name, spec.Version)
 	if err != nil {
 		return fmt.Errorf("build logger: %w", err)
 	}
-	defer log.Sync() //nolint:errcheck // best-effort flush; stderr may be closed
+	slog.SetDefault(log)
 
 	app := &App[C]{
-		Cfg: cfg, Log: log, Name: spec.Name, Version: spec.Version,
+		Cfg: cfg, Logger: log, Log: logging.ToZap(log), Name: spec.Name, Version: spec.Version,
 		Health: health.New(),
 	}
 
@@ -342,7 +360,7 @@ func run[C config.Configurer](spec Spec[C]) error {
 		Secure:      base.Observability.Secure,
 	})
 	if oerr != nil {
-		log.Warn("observability init failed; continuing without tracing", zap.Error(oerr))
+		log.WarnContext(ctx, "observability init failed; continuing without tracing", dxlog.Err(oerr))
 	}
 	app.Closer("observability", otelShutdown)
 
@@ -371,7 +389,7 @@ func run[C config.Configurer](spec Spec[C]) error {
 				"nothing would be applied and the deploy would proceed as if it had",
 				bootModeEnv, modeMigrateOnly)
 		}
-		log.Info("migrations applied; exiting", zap.String("mode", mode))
+		log.InfoContext(ctx, "migrations applied; exiting", slog.String("mode", mode))
 		return nil
 	}
 
@@ -380,7 +398,7 @@ func run[C config.Configurer](spec Spec[C]) error {
 		db, err := dxsql.Open(ctx, deps.Postgres.Config, dxsql.WithLogger(log))
 		switch {
 		case err != nil && deps.Postgres.Optional:
-			log.Warn("postgres unavailable — continuing degraded", zap.Error(err))
+			log.WarnContext(ctx, "postgres unavailable — continuing degraded", dxlog.Err(err))
 		case err != nil:
 			return fmt.Errorf("connect postgres: %w", err)
 		default:
@@ -448,9 +466,14 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 	}
 
 	g.Go(func() error {
-		a.Log.Info("listening",
-			zap.String("addr", srv.Addr),
-			zap.String("version", a.Version))
+		// version is explicit so the console format, which drops the static
+		// service/version attributes, still says what started. In JSON the
+		// pipeline writes it once.
+		attrs := []slog.Attr{slog.String("addr", srv.Addr)}
+		if a.Version != "" {
+			attrs = append(attrs, slog.String("version", a.Version))
+		}
+		a.logger().LogAttrs(ctx, slog.LevelInfo, "listening", attrs...)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("http server: %w", err)
 		}
@@ -466,7 +489,7 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 
 	// Wait for a signal or the first worker failure.
 	<-gctx.Done()
-	a.Log.Info("shutting down")
+	a.logger().InfoContext(ctx, "shutting down")
 
 	timeout := orDuration(base.Server.ShutdownTimeout, 20*time.Second)
 
@@ -480,7 +503,7 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil {
-		a.Log.Warn("server did not drain cleanly", zap.Error(err))
+		a.logger().WarnContext(shutCtx, "server did not drain cleanly", dxlog.Err(err))
 	}
 
 	// (b) Only now stop the workers, so a consumer is not killed while the
@@ -512,7 +535,7 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 	for i := len(a.closers) - 1; i >= 0; i-- {
 		c := a.closers[i]
 		if err := c.fn(closeCtx); err != nil {
-			a.Log.Warn("closer failed", zap.String("name", c.name), zap.Error(err))
+			a.logger().WarnContext(closeCtx, "closer failed", slog.String("name", c.name), dxlog.Err(err))
 		}
 	}
 
@@ -521,7 +544,7 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 		// and calls os.Exit(1).
 		return workerErr
 	}
-	a.Log.Info("stopped")
+	a.logger().InfoContext(closeCtx, "stopped")
 	return nil
 }
 
@@ -539,13 +562,13 @@ func (a *App[C]) waitForWorkers(timeout time.Duration) error {
 	case err := <-done:
 		// context.Canceled is the NORMAL path: stopWorkers cancelled them.
 		if err != nil && !errors.Is(err, context.Canceled) {
-			a.Log.Error("worker stopped with an error", zap.Error(err))
+			a.logger().Error("worker stopped with an error", dxlog.Err(err))
 			return err
 		}
 		return nil
 	case <-time.After(timeout):
-		a.Log.Error("workers did not stop within the shutdown budget",
-			zap.Duration("timeout", timeout))
+		a.logger().Error("workers did not stop within the shutdown budget",
+			slog.Duration("timeout", timeout))
 		return fmt.Errorf("workers did not stop within %s", timeout)
 	}
 }
@@ -557,6 +580,8 @@ const (
 
 // runWorker runs a worker, restarting a supervised one with capped backoff.
 func (a *App[C]) runWorker(ctx context.Context, w worker) error {
+	// Every line logged under the worker's context names the worker.
+	ctx = dxlog.With(ctx, slog.String("worker", w.name))
 	if !w.supervised {
 		if err := w.fn(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			return fmt.Errorf("worker %s: %w", w.name, err)
@@ -575,8 +600,8 @@ func (a *App[C]) runWorker(ctx context.Context, w worker) error {
 			// finished its job; restarting it would be a busy loop.
 			return nil
 		}
-		a.Log.Error("background worker failed — restarting",
-			zap.String("name", w.name), zap.Duration("in", delay), zap.Error(err))
+		a.logger().ErrorContext(ctx, "background worker failed — restarting",
+			slog.Duration("in", delay), dxlog.Err(err))
 
 		select {
 		case <-ctx.Done():
@@ -619,4 +644,13 @@ func serverTimeout(d, fallback time.Duration) time.Duration {
 	default:
 		return d
 	}
+}
+
+// logger is the App's logger: Logger, else Log through the bridge (an App a
+// test builds by hand may set either), else the platform logger.
+func (a *App[C]) logger() *slog.Logger {
+	if a.Logger != nil {
+		return a.Logger
+	}
+	return logging.ToSlog(a.Log)
 }

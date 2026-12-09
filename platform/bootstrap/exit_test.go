@@ -147,7 +147,7 @@ func TestHangingWorkerDoesNotHangShutdown(t *testing.T) {
 		t.Fatal("shutdown hung on a stuck worker — the budget did not bound it")
 	}
 
-	if logs.FilterMessageSnippet("did not stop within the shutdown budget").Len() == 0 {
+	if logs.Count("workers did not stop within the shutdown budget") == 0 {
 		t.Error("the timeout was not logged; an operator would have no diagnosis")
 	}
 }

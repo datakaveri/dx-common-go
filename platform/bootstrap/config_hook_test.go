@@ -44,7 +44,7 @@ func TestSpecLoadHookIsUsedWhenSet(t *testing.T) {
 
 func TestSpecLoadDefaultsToConfigLoad(t *testing.T) {
 	// No Load: the platform loader must still run, and its result must reach
-	// the rest of the boot. LOG_LEVEL is set to a value newLogger rejects, so a
+	// the rest of the boot. LOG_LEVEL is set to a value the logger rejects, so a
 	// loader that never ran (or whose result was discarded) fails this by
 	// succeeding.
 	t.Setenv("LOG_LEVEL", "not-a-level")

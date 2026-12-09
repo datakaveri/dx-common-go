@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -201,3 +202,7 @@ func TestEventValidate(t *testing.T) {
 		})
 	}
 }
+
+// discard is the logger the tests pass: these tests assert on what is
+// published, not on what is logged.
+var discard = slog.New(slog.DiscardHandler)
