@@ -94,7 +94,22 @@ keep compiling until they migrate.
 go build ./... && go vet ./... && go test -race ./...
 golangci-lint run ./...           # v2.15+; enforces layering and the logging rules
 scripts/fleet-check.sh --test     # every service in the workspace, against this tree
+scripts/fleet-check.sh --lint     # report: each service's distance to the enforcement kit
+scripts/apidiff.sh                # public API changes since the merge base with origin/dev-next
+(cd vet && go test -race ./...)   # dxvet and its analyzers (a separate module)
 ```
 
 A change here compiles into every service at once, so `fleet-check.sh` is the pre-merge gate. Releases are semver
 tags; changes are listed in [`CHANGELOG.md`](CHANGELOG.md).
+
+## Enforcement kit (for services)
+
+```bash
+go run github.com/datakaveri/dx-common-go/cmd/dx lint config    # write .golangci.yml from this SDK's kit
+go run github.com/datakaveri/dx-common-go/cmd/dx lint config -check
+go run github.com/datakaveri/dx-common-go/cmd/dx vet ./...      # dxvet: rules lint cannot express
+```
+
+The kit is one golangci-lint configuration for every service, versioned with the SDK; a service edits only its
+ratchet block (the files that still break a rule, each with its reason). Exceptions to `dxvet` are
+`//dxvet:allow <analyzer> <reason>` lines.
