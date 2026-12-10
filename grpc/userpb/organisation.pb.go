@@ -111,6 +111,158 @@ func (x *GetOrgAdminResponse) GetUserId() string {
 	return ""
 }
 
+type GetDepartmentsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The organisation, UUID.
+	OrgId string `protobuf:"bytes,1,opt,name=org_id,json=orgId,proto3" json:"org_id,omitempty"`
+	// The user, UUID.
+	UserId string `protobuf:"bytes,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// A department to look up as well, UUID; may be empty.
+	DepartmentId  string `protobuf:"bytes,3,opt,name=department_id,json=departmentId,proto3" json:"department_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDepartmentsRequest) Reset() {
+	*x = GetDepartmentsRequest{}
+	mi := &file_dx_user_v1_organisation_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDepartmentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDepartmentsRequest) ProtoMessage() {}
+
+func (x *GetDepartmentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dx_user_v1_organisation_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDepartmentsRequest.ProtoReflect.Descriptor instead.
+func (*GetDepartmentsRequest) Descriptor() ([]byte, []int) {
+	return file_dx_user_v1_organisation_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *GetDepartmentsRequest) GetOrgId() string {
+	if x != nil {
+		return x.OrgId
+	}
+	return ""
+}
+
+func (x *GetDepartmentsRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *GetDepartmentsRequest) GetDepartmentId() string {
+	if x != nil {
+		return x.DepartmentId
+	}
+	return ""
+}
+
+type GetDepartmentsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether the user is a member of the organisation, and its admin.
+	Member   bool `protobuf:"varint,1,opt,name=member,proto3" json:"member,omitempty"`
+	OrgAdmin bool `protobuf:"varint,2,opt,name=org_admin,json=orgAdmin,proto3" json:"org_admin,omitempty"`
+	// The departments the user belongs to, whatever their role in each.
+	MemberOf []string `protobuf:"bytes,3,rep,name=member_of,json=memberOf,proto3" json:"member_of,omitempty"`
+	// The departments the user administers, and those strictly below them. One
+	// may be in both. Empty unless the user is a department admin.
+	Administers      []string `protobuf:"bytes,4,rep,name=administers,proto3" json:"administers,omitempty"`
+	AdministersBelow []string `protobuf:"bytes,5,rep,name=administers_below,json=administersBelow,proto3" json:"administers_below,omitempty"`
+	// Whether department_id is a department of the organisation.
+	DepartmentExists bool `protobuf:"varint,6,opt,name=department_exists,json=departmentExists,proto3" json:"department_exists,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *GetDepartmentsResponse) Reset() {
+	*x = GetDepartmentsResponse{}
+	mi := &file_dx_user_v1_organisation_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDepartmentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDepartmentsResponse) ProtoMessage() {}
+
+func (x *GetDepartmentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dx_user_v1_organisation_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDepartmentsResponse.ProtoReflect.Descriptor instead.
+func (*GetDepartmentsResponse) Descriptor() ([]byte, []int) {
+	return file_dx_user_v1_organisation_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GetDepartmentsResponse) GetMember() bool {
+	if x != nil {
+		return x.Member
+	}
+	return false
+}
+
+func (x *GetDepartmentsResponse) GetOrgAdmin() bool {
+	if x != nil {
+		return x.OrgAdmin
+	}
+	return false
+}
+
+func (x *GetDepartmentsResponse) GetMemberOf() []string {
+	if x != nil {
+		return x.MemberOf
+	}
+	return nil
+}
+
+func (x *GetDepartmentsResponse) GetAdministers() []string {
+	if x != nil {
+		return x.Administers
+	}
+	return nil
+}
+
+func (x *GetDepartmentsResponse) GetAdministersBelow() []string {
+	if x != nil {
+		return x.AdministersBelow
+	}
+	return nil
+}
+
+func (x *GetDepartmentsResponse) GetDepartmentExists() bool {
+	if x != nil {
+		return x.DepartmentExists
+	}
+	return false
+}
+
 var File_dx_user_v1_organisation_proto protoreflect.FileDescriptor
 
 const file_dx_user_v1_organisation_proto_rawDesc = "" +
@@ -120,9 +272,21 @@ const file_dx_user_v1_organisation_proto_rawDesc = "" +
 	"\x12GetOrgAdminRequest\x12\x15\n" +
 	"\x06org_id\x18\x01 \x01(\tR\x05orgId\".\n" +
 	"\x13GetOrgAdminResponse\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\tR\x06userId2e\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\"l\n" +
+	"\x15GetDepartmentsRequest\x12\x15\n" +
+	"\x06org_id\x18\x01 \x01(\tR\x05orgId\x12\x17\n" +
+	"\auser_id\x18\x02 \x01(\tR\x06userId\x12#\n" +
+	"\rdepartment_id\x18\x03 \x01(\tR\fdepartmentId\"\xe6\x01\n" +
+	"\x16GetDepartmentsResponse\x12\x16\n" +
+	"\x06member\x18\x01 \x01(\bR\x06member\x12\x1b\n" +
+	"\torg_admin\x18\x02 \x01(\bR\borgAdmin\x12\x1b\n" +
+	"\tmember_of\x18\x03 \x03(\tR\bmemberOf\x12 \n" +
+	"\vadministers\x18\x04 \x03(\tR\vadministers\x12+\n" +
+	"\x11administers_below\x18\x05 \x03(\tR\x10administersBelow\x12+\n" +
+	"\x11department_exists\x18\x06 \x01(\bR\x10departmentExists2\xbe\x01\n" +
 	"\x13OrganisationService\x12N\n" +
-	"\vGetOrgAdmin\x12\x1e.dx.user.v1.GetOrgAdminRequest\x1a\x1f.dx.user.v1.GetOrgAdminResponseB7Z5github.com/datakaveri/dx-common-go/grpc/userpb;userpbb\x06proto3"
+	"\vGetOrgAdmin\x12\x1e.dx.user.v1.GetOrgAdminRequest\x1a\x1f.dx.user.v1.GetOrgAdminResponse\x12W\n" +
+	"\x0eGetDepartments\x12!.dx.user.v1.GetDepartmentsRequest\x1a\".dx.user.v1.GetDepartmentsResponseB7Z5github.com/datakaveri/dx-common-go/grpc/userpb;userpbb\x06proto3"
 
 var (
 	file_dx_user_v1_organisation_proto_rawDescOnce sync.Once
@@ -136,16 +300,20 @@ func file_dx_user_v1_organisation_proto_rawDescGZIP() []byte {
 	return file_dx_user_v1_organisation_proto_rawDescData
 }
 
-var file_dx_user_v1_organisation_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_dx_user_v1_organisation_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_dx_user_v1_organisation_proto_goTypes = []any{
-	(*GetOrgAdminRequest)(nil),  // 0: dx.user.v1.GetOrgAdminRequest
-	(*GetOrgAdminResponse)(nil), // 1: dx.user.v1.GetOrgAdminResponse
+	(*GetOrgAdminRequest)(nil),     // 0: dx.user.v1.GetOrgAdminRequest
+	(*GetOrgAdminResponse)(nil),    // 1: dx.user.v1.GetOrgAdminResponse
+	(*GetDepartmentsRequest)(nil),  // 2: dx.user.v1.GetDepartmentsRequest
+	(*GetDepartmentsResponse)(nil), // 3: dx.user.v1.GetDepartmentsResponse
 }
 var file_dx_user_v1_organisation_proto_depIdxs = []int32{
 	0, // 0: dx.user.v1.OrganisationService.GetOrgAdmin:input_type -> dx.user.v1.GetOrgAdminRequest
-	1, // 1: dx.user.v1.OrganisationService.GetOrgAdmin:output_type -> dx.user.v1.GetOrgAdminResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
+	2, // 1: dx.user.v1.OrganisationService.GetDepartments:input_type -> dx.user.v1.GetDepartmentsRequest
+	1, // 2: dx.user.v1.OrganisationService.GetOrgAdmin:output_type -> dx.user.v1.GetOrgAdminResponse
+	3, // 3: dx.user.v1.OrganisationService.GetDepartments:output_type -> dx.user.v1.GetDepartmentsResponse
+	2, // [2:4] is the sub-list for method output_type
+	0, // [0:2] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -162,7 +330,7 @@ func file_dx_user_v1_organisation_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dx_user_v1_organisation_proto_rawDesc), len(file_dx_user_v1_organisation_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
