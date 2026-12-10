@@ -7,7 +7,42 @@ API, and says so here under **Changed** or **Removed**, with what a service has 
 The `v2.4.RC*` tags predate this policy. Go does not accept them as module versions; `v0.3.0` is the first tag a
 service can require.
 
-## [Unreleased] — v0.3.0
+## [Unreleased] — v0.4.0
+
+The enforcement kit (roadmap Phase 2): one lint configuration and one set of analyzers for every service, shipped with
+the SDK, so a service is held to the SDK's "one way" rules by the version it builds against. Nothing here changes a
+service's build: the public API is unchanged (`scripts/apidiff.sh`), the library's `go.mod` is unchanged, and every
+service builds and passes its tests against this release unchanged. A service adopts the kit when it chooses to.
+
+### Added
+
+- `dx lint config [-check] [-print]`: writes a service's `.golangci.yml` from the kit embedded in this SDK version,
+  keeping the service's ratchet block (`# BEGIN dx-lint-ratchet` … `# END dx-lint-ratchet`); `-check` fails when
+  the file differs, for CI. The kit: `depguard` lists `one-way-to-log`, `-serve-http`, `-sql`, `-message`, `-cache`,
+  `-configure`, `-handle-tokens` (zap, logrus, std `log`, gin, chi, pgx, amqp091, go-redis, viper, godotenv,
+  golang-jwt and their siblings); `sloglint` as the SDK uses it; `forbidigo` on `fmt.Print*` and `os.Getenv`/
+  `LookupEnv`/`Environ` outside tests; paths relative to `go.mod`.
+- `vet/`, a new Go module (`github.com/datakaveri/dx-common-go/vet`) with `dxvet` and two analyzers: `sqlpaging`
+  (hand-written SQL `LIMIT`/`OFFSET`; page with `dxsql` `Query.Paged(ctx, paging.Request)` or `Query.Keyset`) and
+  `ownserver` (a service starting its own HTTP/gRPC server or listener; `bootstrap.Run` serves `Spec.Wire` and
+  `Spec.GRPC`). Exceptions are `//dxvet:allow <analyzer> <reason>`; a directive without a reason, or one that
+  suppresses nothing, is itself reported. It is a separate module so `golang.org/x/tools` never enters the
+  library's or a service's dependency graph.
+- `dx vet [packages]`: builds `dxvet` from the SDK checkout the service resolves (its `replace` or `go.work`) and
+  runs it. Not a `tool` directive in the service: that would raise the service's `x/crypto`, `x/net` and `x/sys`.
+- `scripts/fleet-check.sh --lint`: per service, the findings of the bare kit and of `dxvet`, against this tree
+  through a throwaway `go.work`. A report, not a gate.
+- `scripts/apidiff.sh [BASE]`: every public API change since the merge base. CI runs it on pull requests and fails
+  when there are incompatible changes and `CHANGELOG.md` does not change.
+- CI: runs on `dev-next` pushes; jobs `vet` (the vet module), `lint-kit` (the kit loads; `examples/` passes it and
+  `dxvet` with no exceptions) and `apidiff`.
+
+### Changed
+
+- `examples/minimal-service` no longer carries a default Postgres DSN in code (the kit's `gosec` flags it); the DSN
+  comes from `config.yaml` or `POSTGRES_DSN`.
+
+## v0.3.0 — not yet tagged
 
 Logging moves from zap to the standard library's `log/slog` (ADR-0001). Every service builds and passes its tests
 against this release unchanged (checked with `fleet-check`); nothing here requires a service change today.

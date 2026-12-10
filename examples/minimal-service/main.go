@@ -57,11 +57,8 @@ func main() {
 	bootstrap.Run(bootstrap.Spec[Config]{
 		Name:    "minimal-service",
 		Version: "v0.0.0-example",
-		Config: dxconfig.Options{
-			Defaults: map[string]any{
-				"postgres.dsn": "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable",
-			},
-		},
+		// No connection strings in code: postgres.dsn comes from config.yaml
+		// (local development) or POSTGRES_DSN (everywhere else).
 
 		// What bootstrap opens before Wire runs. Migrations run first, so no
 		// repository is handed a pool whose schema is not yet current.

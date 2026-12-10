@@ -1,0 +1,199 @@
+# golangci-lint configuration for a service built on dx-common-go: the
+# enforcement kit (dx-common-go-docs -> Next-gen SDK -> Enforcement kit).
+#
+# DO NOT EDIT outside the ratchet block at the end of linters.exclusions.rules.
+# This file is written by the SDK version the service builds against:
+#
+#     go run github.com/datakaveri/dx-common-go/cmd/dx lint config          # write or update
+#     go run github.com/datakaveri/dx-common-go/cmd/dx lint config -check   # CI: fail on drift
+#
+# Every service runs the same rules. What differs per service is only the
+# ratchet: the files that still break a rule, each with the reason, waiting
+# for their migration. The ratchet only shrinks: an entry leaves when its file
+# is fixed, and a new file never joins it.
+#
+# The rules say "one way" for each thing a service does. A service reaches the
+# libraries below through dx-common-go only, so replacing one is a change in
+# the SDK and never in a service.
+version: "2"
+run:
+  tests: true
+  # Paths (in the ratchet and in findings) are relative to the go.mod
+  # directory, not to this file, so the same entries hold when fleet-check
+  # lints the service with a copy of the kit kept elsewhere.
+  relative-path-mode: gomod
+linters:
+  enable:
+    - bodyclose
+    - contextcheck
+    - depguard
+    - forbidigo
+    - gosec
+    - misspell
+    - rowserrcheck
+    - sloglint
+  settings:
+    errcheck:
+      check-type-assertions: true
+    gosec:
+      excludes:
+        - G115
+    depguard:
+      rules:
+        # Logging: log/slog to app.Logger (or slog.Default, which bootstrap
+        # sets). The SDK owns the handler: JSON shape, levels, sampling,
+        # correlation ids and redaction.
+        one-way-to-log:
+          files:
+            - "$all"
+          deny:
+            - pkg: go.uber.org/zap
+              desc: "log with log/slog (app.Logger, *Context methods, dxlog.Err); the SDK owns the logging library"
+            - pkg: github.com/datakaveri/dx-common-go/logging
+              desc: "deprecated zap bridge; log with log/slog and platform/observability/log"
+            - pkg: github.com/sirupsen/logrus
+              desc: "log with log/slog"
+            - pkg: github.com/rs/zerolog
+              desc: "log with log/slog"
+            - pkg: "log$"
+              desc: "log with log/slog and a *Context method"
+        # HTTP: handlers are func(ctx, Req) (Res, error) registered through
+        # platform/http; the router behind it is the SDK's choice.
+        one-way-to-serve-http:
+          files:
+            - "$all"
+          deny:
+            - pkg: github.com/gin-gonic/gin
+              desc: "register routes with platform/http (httpx.Handle, RouterSpec); the router is the SDK's"
+            - pkg: github.com/go-chi/chi
+              desc: "register routes with platform/http (httpx.Handle, RouterSpec); the router is the SDK's"
+            - pkg: github.com/gorilla/mux
+              desc: "register routes with platform/http (httpx.Handle, RouterSpec)"
+            - pkg: github.com/labstack/echo
+              desc: "register routes with platform/http (httpx.Handle, RouterSpec)"
+        # SQL: platform/database/sql (dxsql.DB, Tx, Repo[T], Query.Page). The
+        # named escape hatch for driver-specific work is the SDK package
+        # platform/database/sql/pgx, not the driver itself.
+        one-way-to-sql:
+          files:
+            - "$all"
+          deny:
+            - pkg: github.com/jackc/pgx
+              desc: "use platform/database/sql (DB, Tx, Repo[T]); for driver-specific work import platform/database/sql/pgx"
+            - pkg: github.com/lib/pq
+              desc: "use platform/database/sql"
+            - pkg: github.com/jmoiron/sqlx
+              desc: "use platform/database/sql"
+            - pkg: gorm.io/gorm
+              desc: "use platform/database/sql"
+        # Events: platform/events (Bus, Publish, Subscribe). Topology,
+        # confirms and redelivery are the SDK's.
+        one-way-to-message:
+          files:
+            - "$all"
+          deny:
+            - pkg: github.com/rabbitmq/amqp091-go
+              desc: "publish and consume through platform/events (events.Bus); the broker client is the SDK's"
+            - pkg: github.com/streadway/amqp
+              desc: "publish and consume through platform/events (events.Bus)"
+        # Cache: platform/cache (Scope, NS, Mutex, Limiter); a service can
+        # then run on the in-memory store in tests, or with no Redis at all.
+        one-way-to-cache:
+          files:
+            - "$all"
+          deny:
+            - pkg: github.com/redis/go-redis
+              desc: "use platform/cache (Scope, NS, Mutex, Limiter); Redis is the SDK's detail"
+            - pkg: github.com/go-redis/redis
+              desc: "use platform/cache"
+        # Configuration: platform/config (typed struct, files + environment,
+        # validated at boot). Reading the environment directly is forbidigo's
+        # rule below.
+        one-way-to-configure:
+          files:
+            - "$all"
+          deny:
+            - pkg: github.com/spf13/viper
+              desc: "declare a config struct and load it through platform/config (bootstrap.Spec.Load)"
+            - pkg: github.com/joho/godotenv
+              desc: "platform/config reads files and the environment"
+            - pkg: github.com/kelseyhightower/envconfig
+              desc: "platform/config reads files and the environment"
+        # Tokens: callers are verified by the SDK's middleware and arrive as
+        # identity.Subject; service credentials come from
+        # platform/security/workload. A service never parses a JWT itself.
+        one-way-to-handle-tokens:
+          files:
+            - "$all"
+          deny:
+            - pkg: github.com/golang-jwt/jwt
+              desc: "read the caller from platform/security/identity (verified by the SDK); service credentials from platform/security/workload"
+            - pkg: github.com/lestrrat-go/jwx
+              desc: "read the caller from platform/security/identity; service credentials from platform/security/workload"
+    sloglint:
+      # Typed attributes only (slog.String, dxlog.Err): alternating key/value
+      # arguments compile with a missing value and log "!BADKEY".
+      attr-only: true
+      # A *Context method wherever a context is in scope, so the line carries
+      # request_id, user_id and trace_id.
+      context: scope
+      # The message names the event; variable parts are attributes, so a
+      # query by message finds every occurrence.
+      static-msg: true
+      msg-style: lowercased
+      key-naming-case: snake
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Print.*$
+          msg: "a service writes to its logger, not to stdout"
+        - pattern: ^os\.(Getenv|LookupEnv|Environ)$
+          msg: "read configuration through platform/config (a field in the config struct), so it is typed, documented and validated at boot"
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      - linters:
+          - bodyclose
+          - errcheck
+          - gosec
+        path: _test\.go
+      # Tests may log through slog.Default: it is the platform logger the code
+      # under test falls back to.
+      - linters:
+          - sloglint
+        path: _test\.go
+        text: "global logger"
+      # Integration tests decide whether to run from the environment
+      # (a database URL, a container flag).
+      - linters:
+          - forbidigo
+        path: _test\.go
+        text: "os\\.(Getenv|LookupEnv)"
+      # ── Service ratchet ──────────────────────────────────────────────────
+      # Files that still break a kit rule, one entry each, with the reason.
+      # Kept by `dx lint config`; the only part of this file a service edits.
+      # Form:
+      #   - path: internal/x/y\.go
+      #     linters: [depguard]
+      #     text: github.com/jackc/pgx   # reason: why it is still here
+      # BEGIN dx-lint-ratchet
+      # END dx-lint-ratchet
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+formatters:
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
