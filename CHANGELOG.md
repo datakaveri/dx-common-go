@@ -36,6 +36,9 @@ bootstrap gaps. Every service builds and passes its tests against this release u
 - `errors.Define(code, status)` for an application's own error codes; `errors.CodeForStatus`.
 - `config.Open` / `config.Source`: reads blocks the service's struct does not declare, with Load's rules.
 - `server.drain_delay` (default 5s); `health.Registry.SetDraining`, `Draining`, `Names`.
+- `events/amqp` `Bus.Connected` and `Bus.WaitConnected(ctx)`: `Open` does not fail on an unreachable broker (the
+  publisher redials in the background), so the stack's rabbitmq driver waits up to 10 s for the first connection
+  and fails the boot with the broker's address otherwise; its readiness check includes the publisher.
 - `examples/quickstart` (a JSON API on PostgreSQL in about 90 lines) and `examples/stack-tour` (every component,
   with a `compose.yaml`).
 

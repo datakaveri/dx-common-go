@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -90,7 +91,7 @@ var (
 	RabbitMQ = stack.Driver{
 		Kind: stack.Events, Name: "rabbitmq", Summary: "RabbitMQ",
 		Config: func() any { return new(rabbitConfig) },
-		Open: func(_ context.Context, env *stack.Env) (*stack.Unit, error) {
+		Open: func(ctx context.Context, env *stack.Env) (*stack.Unit, error) {
 			var rc rabbitConfig
 			if err := env.Config(&rc); err != nil {
 				return nil, err
@@ -99,11 +100,25 @@ var (
 			if cfg.Exchange == "" {
 				cfg.Exchange = env.Service
 			}
-			bus, err := amqp.Open(cfg)
+			bus, err := amqp.Open(cfg) //nolint:contextcheck // Open takes no context; WaitConnected below uses ctx
 			if err != nil {
 				return nil, fmt.Errorf("rabbitmq: %w", redactURL(err, cfg.URL))
 			}
-			return &stack.Unit{Value: events.Bus(bus), Check: bus.Check,
+			// The publisher redials in the background instead of failing, so
+			// wait for the first connection: a wrong URL must fail the boot.
+			waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			if err := bus.WaitConnected(waitCtx); err != nil {
+				_ = bus.Close()
+				return nil, fmt.Errorf("rabbitmq at %s: %w", hostOf(cfg.URL), err)
+			}
+			check := func(ctx context.Context) error {
+				if !bus.Connected() {
+					return errors.New("rabbitmq: not connected")
+				}
+				return bus.Check(ctx) // and every subscription consuming
+			}
+			return &stack.Unit{Value: events.Bus(bus), Check: check,
 				Close: func(context.Context) error { return bus.Close() }}, nil
 		},
 	}
@@ -344,6 +359,14 @@ func apiDriver(f style.Format, summary string) stack.Driver {
 			return &stack.Unit{Value: s}, nil
 		},
 	}
+}
+
+// hostOf is the host:port of an amqp URL, for an error message.
+func hostOf(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return "the configured url"
 }
 
 // redactURL keeps a broker password out of a boot error.
