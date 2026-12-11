@@ -35,7 +35,11 @@ import (
 // It replaces DxErrorResponse, which was declared twice — identically — in the
 // errors and response packages.
 type Problem struct {
-	Status int      `json:"-"`
+	Status int `json:"-"`
+	// Code is the error code ("ERR_NOT_FOUND", or an application's own from
+	// errors.Define). The DX style does not show it; the plain and envelope
+	// styles do. Empty means: derive it from Status.
+	Code   string   `json:"-"`
 	Type   string   `json:"type"`
 	Title  string   `json:"title"`
 	Detail string   `json:"detail"`
@@ -95,6 +99,7 @@ func ToProblem(err error, mappers []ErrorMapper) Problem {
 	case stderrors.Is(err, context.DeadlineExceeded):
 		return Problem{
 			Status: http.StatusGatewayTimeout,
+			Code:   string(errors.CodeServiceUnavailable),
 			Type:   "urn:dx:as:ServiceUnavailable",
 			Title:  "Gateway Timeout",
 			Detail: "the request took too long to process",
@@ -102,6 +107,7 @@ func ToProblem(err error, mappers []ErrorMapper) Problem {
 	case stderrors.Is(err, identity.ErrNoSubject):
 		return Problem{
 			Status: http.StatusUnauthorized,
+			Code:   string(errors.CodeUnauthorized),
 			Type:   errors.ErrUnauthorized.URN(),
 			Title:  errors.ErrUnauthorized.Title(),
 			Detail: "authentication required",
@@ -112,6 +118,7 @@ func ToProblem(err error, mappers []ErrorMapper) Problem {
 	if stderrors.As(err, &e) {
 		return Problem{
 			Status: e.HTTPStatus(),
+			Code:   string(e.Code()),
 			Type:   e.URN(),
 			Title:  e.Title(),
 			Detail: e.Message(),
@@ -122,6 +129,7 @@ func ToProblem(err error, mappers []ErrorMapper) Problem {
 	// Unclassified. The caller logs err; the client sees none of it.
 	return Problem{
 		Status: http.StatusInternalServerError,
+		Code:   string(errors.CodeInternal),
 		Type:   errors.ErrInternal.URN(),
 		Title:  errors.ErrInternal.Title(),
 		Detail: "an unexpected error occurred",

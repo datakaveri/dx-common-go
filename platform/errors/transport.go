@@ -2,7 +2,9 @@ package errors
 
 import (
 	stderrors "errors"
+	"fmt"
 	"net/http"
+	"sync"
 )
 
 // This file maps the taxonomy onto HTTP. It imports net/http for STATUS
@@ -92,6 +94,9 @@ func (e *Error) HTTPStatus() int {
 	if s, ok := httpStatus[e.code]; ok {
 		return s
 	}
+	if s, ok := definedStatus(e.code); ok {
+		return s
+	}
 	return http.StatusInternalServerError
 }
 
@@ -100,6 +105,12 @@ func (e *Error) URN() string {
 	if u, ok := urn[e.code]; ok {
 		return u
 	}
+	if s, ok := definedStatus(e.code); ok {
+		// An application code has no URN of its own; the DX style shows the
+		// platform type for its status, so a client keyed on URNs still
+		// sees a consistent pair of status and type.
+		return urn[CodeForStatus(s)]
+	}
 	return "urn:dx:as:InternalServerError"
 }
 
@@ -107,6 +118,9 @@ func (e *Error) URN() string {
 func (e *Error) Title() string {
 	if t, ok := title[e.code]; ok {
 		return t
+	}
+	if s, ok := definedStatus(e.code); ok {
+		return http.StatusText(s)
 	}
 	return "Internal Server Error"
 }
@@ -152,4 +166,73 @@ func IsRetryable(err error) bool {
 		return e.Retryable()
 	}
 	return false
+}
+
+// ── application-defined codes ──────────────────────────────────────────────
+
+var (
+	definedMu sync.RWMutex
+	defined   = map[Code]int{}
+)
+
+// Define registers an application's own error code with the HTTP status it
+// maps to, so the application can name its errors in its own words:
+//
+//	var ContractNotFound = errors.Define("CONTRACT_NOT_FOUND", http.StatusNotFound)
+//	…
+//	return errors.New(ContractNotFound, "no contract with that id")
+//
+// The code is what an API style that shows codes puts on the wire (plain,
+// envelope); the status is the response status. Call it at package level,
+// once per code. Redefining a platform code, or one code with two statuses,
+// panics: either would make the same error answer differently depending on
+// which package loaded first.
+func Define(code Code, status int) Code {
+	if _, builtin := httpStatus[code]; builtin {
+		panic("errors.Define: " + string(code) + " is a platform code")
+	}
+	if status < 400 || status > 599 {
+		panic(fmt.Sprintf("errors.Define: %s: status %d is not an error status", code, status))
+	}
+	definedMu.Lock()
+	defer definedMu.Unlock()
+	if prev, ok := defined[code]; ok && prev != status {
+		panic(fmt.Sprintf("errors.Define: %s already defined with status %d", code, prev))
+	}
+	defined[code] = status
+	return code
+}
+
+func definedStatus(code Code) (int, bool) {
+	definedMu.RLock()
+	defer definedMu.RUnlock()
+	s, ok := defined[code]
+	return s, ok
+}
+
+// CodeForStatus is the platform code that stands for an HTTP error status,
+// for an error that reached the wire without one (a router 404, a mapper's
+// Problem). Unknown statuses give CodeInternal.
+func CodeForStatus(status int) Code {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnprocessableEntity, http.StatusRequestEntityTooLarge:
+		return CodeValidation
+	case http.StatusUnauthorized:
+		return CodeUnauthorized
+	case http.StatusForbidden:
+		return CodeForbidden
+	case http.StatusNotFound:
+		return CodeNotFound
+	case http.StatusMethodNotAllowed:
+		return CodeMethodNotAllowed
+	case http.StatusConflict:
+		return CodeConflict
+	case http.StatusTooManyRequests:
+		return CodeTooManyRequests
+	case http.StatusBadGateway:
+		return CodeBadGateway
+	case http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return CodeServiceUnavailable
+	}
+	return CodeInternal
 }

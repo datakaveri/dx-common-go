@@ -12,6 +12,7 @@ import (
 	"github.com/datakaveri/dx-common-go/logging"
 
 	"github.com/datakaveri/dx-common-go/platform/errors"
+	"github.com/datakaveri/dx-common-go/platform/http/style"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
 )
 
@@ -136,6 +137,17 @@ type RouterSpec struct {
 	// browser can observe.
 	CORS *CORSConfig
 
+	// Style is the response style: how results and errors look on the wire
+	// (platform/http/style). Nil selects the DX style, which is what every
+	// router built before styles existed produces, byte for byte. A
+	// ProblemWriter, when set, still renders errors.
+	Style *style.Style
+
+	// App, when set, fills Health, Auth.Authenticate and Style from the
+	// application's stack wherever the spec leaves them unset. Pass the
+	// *bootstrap.App.
+	App App
+
 	// ProblemWriter renders every error the router writes (handler errors,
 	// auth gates, no-route, wrong-method, recovered panics) in the service's
 	// own shape. Nil keeps the platform Problem shape.
@@ -162,8 +174,15 @@ var chiPathValue PathValueFunc = func(req *http.Request, name string) string {
 // observability default that must be asked for is an observability default
 // that will be forgotten.
 func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
+	spec = spec.fromApp()
 	log := logging.ToSlog(spec.Logger)
 	r := chi.NewRouter()
+
+	// The response style, for the handler adapters and the error writers. A
+	// nil or DX style changes nothing, so it is not even installed.
+	if spec.Style != nil && spec.Style.Format != style.DX {
+		r.Use(withStyle(spec.Style))
+	}
 
 	// A service's own error shape, when it has one. Ahead of recovery only so
 	// the recovered-panic 500 renders through it too; it cannot panic.
