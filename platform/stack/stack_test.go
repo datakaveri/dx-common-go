@@ -320,3 +320,30 @@ func TestNotEnabledErrorSaysWhatToWrite(t *testing.T) {
 		t.Errorf("message =\n%s\nwant\n%s", err.Error(), want)
 	}
 }
+
+// TestCustomKind: a profile can add a kind the platform does not know, and
+// config switches it like a built-in one. The docs promise this for
+// application-specific infrastructure (bootstrap.Use reads it).
+func TestCustomKind(t *testing.T) {
+	const ledger stack.Kind = "ledger"
+	rec := &recorder{}
+	p := testProfile(rec).With(driver(rec, ledger, "books", stack.Database))
+	plan, err := stack.Resolve(p, mapSource{"stack.ledger": "books"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := stack.Start(context.Background(), plan, mapSource{}, slog.New(slog.DiscardHandler), "svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop(context.Background(), slog.New(slog.DiscardHandler))
+	if v, ok := s.Value(ledger); !ok || v != "books-handle" {
+		t.Errorf("ledger handle = %v, %v", v, ok)
+	}
+	if got := rec.list(); len(got) < 2 || got[0] != "open postgres" || got[1] != "open books" {
+		t.Errorf("a custom kind did not start after what it needs: %v", got)
+	}
+	if _, err := stack.Resolve(p, mapSource{"stack.ledgr": "books"}); err == nil || !strings.Contains(err.Error(), "ledger") {
+		t.Errorf("a misspelt custom kind was not reported with the right name: %v", err)
+	}
+}
