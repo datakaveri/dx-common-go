@@ -245,7 +245,8 @@ func TestDatabaseNeverDeclaredFailsTheBoot(t *testing.T) {
 	err := run(Spec[testConfig]{
 		Name: "svc", Config: stackConfig(t, ""),
 		Wire: func(_ context.Context, app *App[testConfig]) (http.Handler, error) {
-			_ = app.Database()
+			_ = app.Transactions()
+			t.Error("Transactions() returned although no database was declared")
 			return nil, nil
 		},
 	})
@@ -278,7 +279,7 @@ func TestDatabaseOptionalAndDownIsNil(t *testing.T) {
 	for name, spec := range cases {
 		t.Run(name, func(t *testing.T) {
 			spec.Wire = func(_ context.Context, app *App[testConfig]) (http.Handler, error) {
-				if app.Database() != nil {
+				if app.Database() != nil || app.Transactions() != nil {
 					t.Error("an optional database that failed is not nil")
 				}
 				return nil, errStopAfterWire

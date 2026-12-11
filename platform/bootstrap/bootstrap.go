@@ -187,8 +187,8 @@ type App[C config.Configurer] struct {
 
 	// DB and Tx are the database and its transaction manager: the stack's,
 	// or the one Deps.Postgres opened. Both are nil when the application has
-	// no database. Database() is the same DB, but stops the boot instead of
-	// returning nil when there is none.
+	// no database. Database() and Transactions() return the same two, but
+	// stop the boot instead of returning nil when there is none.
 	DB dxsql.DB
 	Tx dxsql.Manager
 

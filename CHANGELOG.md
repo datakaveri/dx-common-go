@@ -24,11 +24,12 @@ bootstrap gaps. Every service builds and passes its tests against this release u
 - `platform/profile`: the built-in profiles `Plain()` (PostgreSQL + plain JSON) and `DX()` (DX envelope, DX caller
   resolution), and the drivers they offer: postgres; redis, memory; rabbitmq, memory; minio, s3, memory;
   elasticsearch, memory; oidc, keycloak, dx; api dx, plain, envelope.
-- `bootstrap.Spec.Profile`; `App.Database()`, `Cache()`, `Events()`, `Storage()`, `Search()`, `bootstrap.Use[T]` (custom kinds),
-  `App.Stack()`; `App.HealthChecks()`, `Authenticator()`, `ResponseStyle()` for `httpx.RouterSpec{App: app}`.
-  Asking for a kind that is off stops the boot with the `config.yaml` lines that would turn it on. `Database()`
-  works with or without a profile (it returns the database `Deps.Postgres` opened) and, unlike the `DB` field,
-  stops the boot when there is no database instead of returning nil. Accessors may also be used in `Spec.GRPC`.
+- `bootstrap.Spec.Profile`; `App.Database()`, `Transactions()`, `Cache()`, `Events()`, `Storage()`, `Search()`,
+  `bootstrap.Use[T]` (custom kinds), `App.Stack()`; `App.HealthChecks()`, `Authenticator()`, `ResponseStyle()` for
+  `httpx.RouterSpec{App: app}`. Asking for a kind that is off stops the boot with the `config.yaml` lines that would
+  turn it on. `Database()` and `Transactions()` work with or without a profile (they return what `Deps.Postgres`
+  opened) and, unlike the `DB` and `Tx` fields, stop the boot when there is no database instead of returning nil.
+  Accessors may also be used in `Spec.GRPC`.
   `DX_BOOT_MODE=config-check` prints the stack and validates every enabled component's block.
 - `platform/storage` (object storage port, memory store, `storage/s3` for S3 and MinIO, `storagetest` conformance
   suite) and `platform/search` (search port with a small query type, memory engine, `search/elastic`,

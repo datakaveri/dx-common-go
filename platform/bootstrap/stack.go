@@ -45,6 +45,16 @@ func (a *App[C]) Database() dxsql.DB {
 	}
 }
 
+// Transactions is the database's transaction manager (Do, DoRetry, Lock).
+// Like Database, it stops the boot when the application has no database, and
+// is nil only for an optional database that failed to start.
+func (a *App[C]) Transactions() dxsql.Manager {
+	if a.Database() == nil {
+		return nil
+	}
+	return a.Tx
+}
+
 // errNoDatabase is Database's boot error for an application that declared
 // neither a Profile nor Deps.Postgres.
 var errNoDatabase = &noDatabaseError{}
