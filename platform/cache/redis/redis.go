@@ -78,6 +78,10 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 
 // NewStore wraps an existing client, for a service that already holds one
 // during migration.
+//
+// Deprecated: use Open, which builds the client from Config. No service calls
+// this; it put the Redis driver's client type into the SDK's public API.
+// Removed with the legacy tree (roadmap Phase 6).
 func NewStore(c *goredis.Client) *Store { return &Store{c: c} }
 
 // Client exposes the driver, for the features the platform has no opinion

@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/datakaveri/dx-common-go/internal/sqlopen"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 )
 
@@ -41,7 +42,13 @@ func Pool(db dxsql.DB) *pgxpool.Pool {
 // and it is why repository interceptor chains were rejected. A tracer here sees
 // every statement, including raw SQL and sqlc-generated code, which a
 // repository-level hook never would.
-func Tracer(t pgx.QueryTracer) dxsql.Option { return dxsql.WithTracer(t) }
+//
+// It fills the SDK-internal open options directly rather than calling
+// dxsql.WithTracer, which is deprecated: this package is the one place a
+// driver type may cross the API.
+func Tracer(t pgx.QueryTracer) dxsql.Option {
+	return func(o *sqlopen.Options) { o.Tracers = append(o.Tracers, t) }
+}
 
 // There was a Tx(ctx) here, returning the driver transaction the platform
 // manager had put on the context. It existed for exactly one thing:

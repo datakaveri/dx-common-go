@@ -4,6 +4,7 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 
+	"github.com/datakaveri/dx-common-go/internal/grpccode"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
@@ -23,8 +24,10 @@ func ErrorFields(err error) []zap.Field {
 
 // GRPCCode reports the gRPC status code anywhere in err's chain.
 //
-// Deprecated: use platform/observability/log.GRPCCode.
-func GRPCCode(err error) (codes.Code, bool) { return dxlog.GRPCCode(err) }
+// Deprecated: removed with the legacy tree (roadmap Phase 6). dxlog.Err
+// already logs the code as grpc_code; to act on a downstream's failure, use
+// platform/grpc.FromStatus, which maps it onto the platform error taxonomy.
+func GRPCCode(err error) (codes.Code, bool) { return grpccode.Of(err) }
 
 // IsDependencyFailure reports whether err is another service being down or
 // slow.

@@ -32,6 +32,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -138,6 +139,7 @@ func New(store Store, p Policy) (*Limiter, error) {
 	if p.OnStoreError != FailOpen && p.OnStoreError != FailClosed {
 		return nil, ErrNoFailMode
 	}
+	registerMetrics()
 	return &Limiter{store: store, policy: p}, nil
 }
 
@@ -192,9 +194,37 @@ var decisions = prometheus.NewCounterVec(
 	[]string{"limiter", "result"},
 )
 
+var registerOnce sync.Once
+
+// registerMetrics registers the decisions metric in the process's default
+// registry, which is the one the platform's /metrics endpoint serves, the
+// first time a limiter is built.
+//
+// On first use, not at import: a package that registers at import time adds
+// its metric to every binary that merely links it. Once per process, because a
+// service may build several limiters. Register rather than MustRegister, and
+// an "already registered" answer ignored, because a service that followed the
+// old instructions registered Collector() itself; that must not panic now.
+//
+// Before this, registration was the caller's job, and the one caller
+// (dx-gateway-go) never did it: dx_ratelimit_decisions_total, the metric that
+// shows a limit failing open, was never exported.
+func registerMetrics() {
+	registerOnce.Do(func() {
+		var already prometheus.AlreadyRegisteredError
+		if err := prometheus.Register(decisions); err != nil && !errors.As(err, &already) {
+			// Only a conflicting metric of the same name lands here: a
+			// programming error in the binary, which is better loud at the
+			// first limiter than silent on every dashboard.
+			panic("ratelimit: registering dx_ratelimit_decisions_total: " + err.Error())
+		}
+	})
+}
+
 // Collector exposes the metric for registration.
 //
-// Returned rather than self-registered on init: a package that registers into
-// the default registry at import time cannot be used twice in one test binary,
-// and forces a global registry on every consumer.
+// Deprecated: the metric now registers itself when the first limiter is
+// built; there is nothing for a service to do. This function put a Prometheus
+// type into the SDK's public API. Registering its result as well is harmless.
+// Removed with the legacy tree (roadmap Phase 6).
 func Collector() prometheus.Collector { return decisions }

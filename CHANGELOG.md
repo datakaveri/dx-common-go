@@ -7,7 +7,47 @@ API, and says so here under **Changed** or **Removed**, with what a service has 
 The `v2.4.RC*` tags predate this policy. Go does not accept them as module versions; `v0.3.0` is the first tag a
 service can require.
 
-## [Unreleased] — v0.4.0
+## [Unreleased] — v0.5.0
+
+Sealing the public API (roadmap Phase 3, first part): the public API under `platform/` shows no third-party type
+except the escape hatches named in `api-escape-hatches.txt`, and a check keeps it that way. Every service builds
+and passes its tests against this release unchanged; the only service-visible behaviour change is one more metric
+on `/metrics` (below).
+
+### Added
+
+- `api-escape-hatches.txt` and `scripts/apiguard.sh`: every third-party type the public API may show, each with a
+  kind (`hatch` stays, `deprecated` goes in the phase its godoc names, `bridge` is the zap parameter of a symbol
+  that stays) and a reason. The check fails on an unlisted type, on a `deprecated` entry whose symbol's godoc has
+  no `Deprecated:` paragraph, and on an entry that matches nothing, so the list only shrinks. CI job `apiguard`.
+  The checker is `vet/apiguard` + `vet/cmd/apiguard` in the vet module.
+- `manifest.FromOpenAPIData(data []byte, opts)`: compiles an OpenAPI document given as YAML or JSON bytes, so a
+  caller no longer imports the OpenAPI parser library to build the argument. A document that does not parse is
+  `ErrInvalid`.
+
+### Changed
+
+- `ratelimit`: the `dx_ratelimit_decisions_total` metric registers itself in the default registry (the one
+  `/metrics` serves) when the first limiter is built. Before, the caller had to register `Collector()`, and the
+  only caller (dx-gateway-go) never did, so the metric that shows a limit failing open was never exported. A
+  service that registers `Collector()` itself still works (it gets "already registered").
+- `dxsql.Option`'s parameter is now an SDK-internal type, so options come only from SDK constructors
+  (`dxsql.WithLogger`, `pgx.Tracer`). No service builds an `Option` by hand.
+
+### Deprecated
+
+- `dxsql.WithTracer` (a pgx type in the SQL port's API): use `platform/database/sql/pgx.Tracer`. No caller.
+- `manifest.FromOpenAPI(*openapi3.T, …)`: use `FromOpenAPIData`. Caller: dx-gateway-go `internal/oppolicy`.
+- `cache/redis.NewStore(*redis.Client)`: use `Open`. No caller.
+- `ratelimit.Collector()`: nothing to do, the metric registers itself. No caller.
+
+### Removed
+
+- `dxlog.GRPCCode` (added in v0.3.0, only on `dev-next`): it put a gRPC type into the API of the logging package
+  every service imports. `dxlog.Err` still logs `grpc_code`; to act on a downstream's gRPC failure use
+  `platform/grpc.FromStatus`. The deprecated `logging.GRPCCode` keeps working.
+
+## v0.4.0 — not yet tagged
 
 The enforcement kit (roadmap Phase 2): one lint configuration and one set of analyzers for every service, shipped with
 the SDK, so a service is held to the SDK's "one way" rules by the version it builds against. Nothing here changes a
