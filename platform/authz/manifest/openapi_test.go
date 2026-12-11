@@ -1,6 +1,8 @@
 package manifest_test
 
 import (
+	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -34,10 +36,48 @@ info: {title: test, version: "1"}
 paths:
 `
 
+// compile goes through FromOpenAPIData, the entry point callers use, so every
+// test below covers it; TestFromOpenAPIDeprecatedFormAgrees pins the old one.
 func compile(t *testing.T, body string) (*manifest.Manifest, error) {
 	t.Helper()
-	return manifest.FromOpenAPI(specOf(t, specHeader+body),
+	return manifest.FromOpenAPIData([]byte(specHeader+body),
 		manifest.CompileOptions{Service: "dx-test-go", Revision: "abc123"})
+}
+
+// The deprecated *openapi3.T form must keep compiling to the same manifest
+// until it is removed: dx-gateway-go still calls it.
+func TestFromOpenAPIDeprecatedFormAgrees(t *testing.T) {
+	const body = `
+  /things/{id}:
+    get:
+      operationId: getThing
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      x-dx-authz: {authentication: required, permission: query, resource: {type: resource, idFrom: path.id}}
+      responses: {"200": {description: ok}}
+`
+	opts := manifest.CompileOptions{Service: "dx-test-go", Revision: "abc123"}
+	fromData, err := manifest.FromOpenAPIData([]byte(specHeader+body), opts)
+	if err != nil {
+		t.Fatalf("FromOpenAPIData: %v", err)
+	}
+	fromDoc, err := manifest.FromOpenAPI(specOf(t, specHeader+body), opts)
+	if err != nil {
+		t.Fatalf("FromOpenAPI: %v", err)
+	}
+	if !reflect.DeepEqual(fromData, fromDoc) {
+		t.Errorf("manifests differ:\n data: %+v\n doc:  %+v", fromData, fromDoc)
+	}
+}
+
+// A document that does not parse is the caller's input being wrong, so it is
+// ErrInvalid like every other compile failure, not a bare parser error.
+func TestFromOpenAPIDataUnparsable(t *testing.T) {
+	_, err := manifest.FromOpenAPIData([]byte("openapi: [not, a, document"),
+		manifest.CompileOptions{Service: "dx-test-go"})
+	if !errors.Is(err, manifest.ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
 }
 
 func TestFromOpenAPI(t *testing.T) {

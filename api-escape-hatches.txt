@@ -1,0 +1,45 @@
+# api-escape-hatches.txt — every third-party type the SDK's public API may show.
+#
+# The promise (principle 2): a service sees only the standard library and SDK
+# types, so a library can be replaced inside the SDK without touching any
+# service. scripts/apiguard.sh checks every exported symbol under platform/
+# against this file and fails on:
+#   - a third-party type in the public API that no line below covers;
+#   - a "deprecated" line whose symbol has no "Deprecated:" paragraph in godoc;
+#   - a line that matches nothing (delete it: this list only shrinks).
+#
+# Format: <package, relative to the module> <symbol or *> <kind> <reason…>
+#   symbol: Func, Type (covers its fields and methods), Type.Method, Type.Field
+#   kind:   hatch       a deliberate, named way to reach a library; it stays
+#           deprecated  on its way out; its godoc says so and names the phase
+#           bridge      the zap-to-slog bridge (ADR-16) on a symbol that stays;
+#                       the zap type goes in roadmap Phase 5
+#
+# Adding a line is an API decision: say why in the reason and in the change's
+# CHANGELOG entry.
+
+# ── Escape hatches (stay) ────────────────────────────────────────────────────
+# The raw Postgres driver, for what the platform has no opinion on: LISTEN/
+# NOTIFY, COPY, custom types, sqlc's DBTX. One import path, so "who depends on
+# pgx?" is one grep.
+platform/database/sql/pgx  *             hatch  the driver escape hatch (Pool, Tracer, sqlc DBTX)
+# Redis features the cache has no opinion on: streams, Lua, cluster topology.
+platform/cache/redis       Store.Client  hatch  the driver escape hatch for Redis features outside platform/cache
+# gRPC is a protocol, not a hidden driver: generated service code registers on
+# *grpc.Server and speaks codes and metadata. These packages are the gRPC edge.
+platform/grpc              *             hatch  gRPC protocol types (codes, metadata) at the gRPC edge
+platform/grpc/server       Registrar     hatch  generated gRPC code registers on *grpc.Server
+platform/grpc/server       Options.Interceptors  hatch  extra gRPC interceptors, run after the platform's own
+
+# ── Deprecated (removal phase in the godoc) ──────────────────────────────────
+platform/bootstrap         App.Log            deprecated  zap bridge: use App.Logger (Phase 5)
+platform/http              RouterSpec.Logger  deprecated  zap bridge: leave nil (Phase 5)
+platform/grpc/server       Options.Log        deprecated  zap bridge: leave nil (Phase 5)
+platform/events/amqp       Bus.WithLogger     deprecated  zap bridge: do not call (Phase 5)
+platform/database/sql      WithTracer         deprecated  use platform/database/sql/pgx.Tracer (Phase 6)
+platform/authz/manifest    FromOpenAPI        deprecated  use FromOpenAPIData (Phase 6)
+platform/cache/redis       NewStore           deprecated  use Open (Phase 6)
+platform/ratelimit         Collector          deprecated  the metric registers itself (Phase 6)
+
+# ── Bridge parameters (the symbol stays, the zap type goes in Phase 5) ───────
+platform/authz/client      NewShadow          bridge      log *zap.Logger parameter; pass nil

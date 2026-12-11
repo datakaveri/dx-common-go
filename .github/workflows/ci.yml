@@ -127,6 +127,23 @@ jobs:
         working-directory: examples
         run: go run github.com/datakaveri/dx-common-go/cmd/dx vet ./...
 
+  # No third-party type in the public API except the named escape hatches in
+  # api-escape-hatches.txt (principle 2). Built from the vet module, so it
+  # needs that module's Go version and cache.
+  apiguard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            vet/go.sum
+      - name: Public API shows only named escape hatches
+        run: scripts/apiguard.sh
+
   # Every public API change, listed (ADR-0002). Before v1.0.0 a minor may
   # break the API, but then CHANGELOG.md must say what a service has to do:
   # incompatible changes without a CHANGELOG.md change fail. The report is in

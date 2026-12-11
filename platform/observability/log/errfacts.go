@@ -6,7 +6,8 @@ import (
 	"log/slog"
 
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+
+	"github.com/datakaveri/dx-common-go/internal/grpccode"
 )
 
 // ErrorKey is the attribute key an error is logged under.
@@ -49,25 +50,13 @@ func appendErrorFacts(dst []slog.Attr, err error) []slog.Attr {
 			dst = append(dst, slog.String("target", target))
 		}
 	}
-	if code, ok := GRPCCode(err); ok {
+	if code, ok := grpccode.Of(err); ok {
 		dst = append(dst, slog.String("grpc_code", code.String()))
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		dst = append(dst, slog.Bool("timeout", true))
 	}
 	return dst
-}
-
-// GRPCCode reports the gRPC status code anywhere in err's chain. Unlike
-// status.Code it looks through fmt.Errorf("%w") wrapping.
-func GRPCCode(err error) (codes.Code, bool) {
-	var se interface{ GRPCStatus() *status.Status }
-	if errors.As(err, &se) {
-		if s := se.GRPCStatus(); s != nil {
-			return s.Code(), true
-		}
-	}
-	return codes.OK, false
 }
 
 // IsDependencyFailure reports whether err is another service being down or
@@ -82,7 +71,7 @@ func IsDependencyFailure(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
-	if code, ok := GRPCCode(err); ok {
+	if code, ok := grpccode.Of(err); ok {
 		switch code {
 		case codes.Unavailable, codes.DeadlineExceeded, codes.ResourceExhausted, codes.Aborted:
 			return true

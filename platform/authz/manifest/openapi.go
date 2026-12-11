@@ -67,12 +67,37 @@ type CompileOptions struct {
 	Revision string
 }
 
-// FromOpenAPI compiles a service's OpenAPI document into a manifest.
+// FromOpenAPIData compiles a service's OpenAPI document, given as YAML or
+// JSON bytes, into a manifest.
 //
 // It reports EVERY problem it finds rather than the first. A service adding
 // annotations to forty operations should get forty answers from one build, not
 // forty builds.
+//
+// It takes bytes rather than a parsed document so that the OpenAPI parser
+// stays an SDK detail: a caller reads the file and hands it over, and never
+// imports the parser library to build the argument. External $refs are not
+// followed (the same default as the loader every caller used before), so
+// compiling a document never reaches the network or the file system.
+func FromOpenAPIData(data []byte, opts CompileOptions) (*Manifest, error) {
+	doc, err := openapi3.NewLoader().LoadFromData(data)
+	if err != nil {
+		return nil, fmt.Errorf("%w: parse OpenAPI document: %v", ErrInvalid, err)
+	}
+	return compileOpenAPI(doc, opts)
+}
+
+// FromOpenAPI compiles an already parsed OpenAPI document into a manifest.
+//
+// Deprecated: use FromOpenAPIData. This form puts the parser library's
+// document type into the SDK's public API, so every caller imports that
+// library too. Removed with the legacy tree (roadmap Phase 6).
 func FromOpenAPI(doc *openapi3.T, opts CompileOptions) (*Manifest, error) {
+	return compileOpenAPI(doc, opts)
+}
+
+// compileOpenAPI is the compiler behind both entry points.
+func compileOpenAPI(doc *openapi3.T, opts CompileOptions) (*Manifest, error) {
 	if doc == nil {
 		return nil, fmt.Errorf("%w: nil OpenAPI document", ErrInvalid)
 	}

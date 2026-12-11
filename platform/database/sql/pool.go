@@ -12,13 +12,15 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/datakaveri/dx-common-go/internal/sqlopen"
 	"github.com/datakaveri/dx-common-go/logging"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // This file is one of only two places in the platform allowed to import pgx
 // (the other is platform/database/sql/pgx, the explicit escape hatch). The
-// depguard rule in .golangci.yml enforces that.
+// depguard rule in .golangci.yml enforces that. internal/sqlopen also names
+// pgx.QueryTracer, only to carry the escape hatch's tracers to Open.
 
 // Open connects and verifies the connection before returning.
 //
@@ -26,12 +28,12 @@ import (
 // succeeds silently, so without this the failure surfaces on the first request
 // instead of at boot, where it belongs.
 func Open(ctx context.Context, cfg Config, opts ...Option) (DB, error) {
-	o := &openOptions{}
+	o := &sqlopen.Options{}
 	for _, f := range opts {
 		f(o)
 	}
-	if o.logger == nil {
-		o.logger = slog.Default()
+	if o.Logger == nil {
+		o.Logger = slog.Default()
 	}
 
 	pcfg, err := pgxpool.ParseConfig(cfg.DSN)
@@ -71,11 +73,11 @@ func Open(ctx context.Context, cfg Config, opts ...Option) (DB, error) {
 	// a no-op until observability.Init runs. Service tracers and the slow-query
 	// logger append after it.
 	// db.operation.name is the sqlc query name when there is one (operationName).
-	tracers := append([]pgx.QueryTracer{otelpgx.NewTracer(otelpgx.WithSpanNameCtxFunc(operationName))}, o.tracers...)
+	tracers := append([]pgx.QueryTracer{otelpgx.NewTracer(otelpgx.WithSpanNameCtxFunc(operationName))}, o.Tracers...)
 	if cfg.SlowQueryThreshold > 0 {
 		tracers = append(tracers, &slowQueryTracer{
 			threshold: cfg.SlowQueryThreshold,
-			logger:    o.logger,
+			logger:    o.Logger,
 		})
 	}
 	if len(tracers) == 1 {
@@ -98,13 +100,12 @@ func Open(ctx context.Context, cfg Config, opts ...Option) (DB, error) {
 	return &db{pool: pool}, nil
 }
 
-type openOptions struct {
-	tracers []pgx.QueryTracer
-	logger  *slog.Logger // nil: the platform logger
-}
-
 // Option configures Open.
-type Option func(*openOptions)
+//
+// Its parameter type is internal to the SDK, so an Option can only come from
+// a constructor the SDK declares: WithLogger here, or Tracer in the
+// platform/database/sql/pgx escape hatch for a driver-level tracer.
+type Option func(*sqlopen.Options)
 
 // WithLogger sets the logger the slow-query tracer writes to. Without it the
 // tracer logs to the platform logger that bootstrap installs (slog.Default),
@@ -113,14 +114,17 @@ type Option func(*openOptions)
 // It takes a *slog.Logger. Until roadmap Phase 5 it also takes a *zap.Logger,
 // so services that pass one keep compiling.
 func WithLogger[L logging.Compat](l L) Option {
-	return func(o *openOptions) { o.logger = logging.ToSlog(l) }
+	return func(o *sqlopen.Options) { o.Logger = logging.ToSlog(l) }
 }
 
-// WithTracer installs a driver query tracer. Reach it through
-// platform/database/sql/pgx.Tracer, so that installing one is an explicit,
-// greppable act rather than something a service does in passing.
+// WithTracer installs a driver query tracer.
+//
+// Deprecated: use platform/database/sql/pgx.Tracer. A pgx type does not belong
+// in the public API of the SQL port; the escape hatch is where driver types
+// are reached. No service calls this; it is removed with the legacy tree
+// (roadmap Phase 6).
 func WithTracer(t pgx.QueryTracer) Option {
-	return func(o *openOptions) { o.tracers = append(o.tracers, t) }
+	return func(o *sqlopen.Options) { o.Tracers = append(o.Tracers, t) }
 }
 
 // db implements DB over pgxpool.

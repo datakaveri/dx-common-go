@@ -43,8 +43,9 @@ type ShadowResult struct {
 //
 // Pass a nil log: divergences then go to the platform logger that bootstrap
 // installs (slog.Default). The parameter is still a *zap.Logger so existing
-// callers keep compiling; a non-nil one is used through the bridge. It is
-// removed in roadmap Phase 5.
+// callers keep compiling; a non-nil one is used through the bridge. The
+// parameter is removed in roadmap Phase 5, with the bridge (listed as a
+// bridge entry in api-escape-hatches.txt).
 func NewShadow(eval Evaluator, timeout time.Duration, log *zap.Logger, onDiff func(ShadowResult)) *Shadow {
 	if timeout <= 0 {
 		timeout = 2 * time.Second
