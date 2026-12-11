@@ -248,7 +248,7 @@ type postgresConfig struct {
 // Validate makes the one setting without a sensible default loud.
 func (c postgresConfig) Validate() error {
 	if strings.TrimSpace(c.DSN) == "" {
-		return errors.New("dsn is required (set postgres.dsn, or POSTGRES_DSN)")
+		return errors.New("dsn is required (set postgres.dsn, or POSTGRES_DSN); a service with no database sets `database: off` under stack: in config.yaml")
 	}
 	return nil
 }
