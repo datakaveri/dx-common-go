@@ -115,4 +115,9 @@ message Item {
   // principal and which fields are personal
   // (platform/authz/accessrequest.PersonalData). Empty otherwise.
   string personal_data_json = 9;
+  // The department that owns the item (UUID); empty when none does.
+  string hierarchy_node_id = 10;
+  // The item's type as its document spells it, e.g. adex:DataBank: the last
+  // of its types, as Java's share listings report it.
+  string stored_type = 11;
 }
