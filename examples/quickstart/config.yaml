@@ -1,0 +1,17 @@
+# quickstart's configuration. Every key can also come from the environment,
+# upper-cased with _ for . (POSTGRES_DSN, SERVER_PORT, LOG_LEVEL …).
+
+server:
+  port: 8080
+  drain_delay: 0s      # stop at once on ^C; keep the 5s default in production
+
+# Apply migrations at start-up. In production let one job own this.
+schema_mode: migrate
+
+postgres:
+  dsn: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+
+# The profile (plain) runs PostgreSQL only. Turn more on here, e.g.:
+# stack:
+#   cache: redis
+#   storage: minio

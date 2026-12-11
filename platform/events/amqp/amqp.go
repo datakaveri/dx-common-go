@@ -236,6 +236,31 @@ func (b *Bus) Check(ctx context.Context) error {
 	return nil
 }
 
+// Connected reports whether the publishing connection to the broker is up.
+// Check does not include it (it reports the consumers), so a publish-only
+// service can make readiness depend on it explicitly.
+func (b *Bus) Connected() bool { return b.pub.IsConnected() }
+
+// WaitConnected waits until the publishing connection is up, or ctx ends.
+//
+// Open does not fail when the broker is unreachable: the publisher keeps
+// redialling in the background, which is right for a broker restart while
+// the service runs but wrong at start-up, where a wrong URL should stop the
+// boot with the address named. A caller that wants that calls this after
+// Open.
+func (b *Bus) WaitConnected(ctx context.Context) error {
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for !b.Connected() {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("amqp: broker not reachable: %w", ctx.Err())
+		case <-tick.C:
+		}
+	}
+	return nil
+}
+
 // queueName is the durable queue for a subscription.
 //
 // One definition, because DLQName derives from it: an operator tool that

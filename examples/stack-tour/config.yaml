@@ -1,0 +1,35 @@
+# stack-tour's configuration: every component on, at the addresses
+# compose.yaml uses. Any key can be overridden from the environment
+# (STACK_CACHE=memory, REDIS_ADDR=…, MINIO_BUCKET=…).
+
+server:
+  port: 8080
+  drain_delay: 0s
+
+schema_mode: migrate
+
+# Which drivers run. The plain profile turns on postgres and the plain API
+# style; these turn on the rest.
+stack:
+  cache: redis            # or memory
+  events: rabbitmq        # or memory
+  storage: minio          # or s3, or memory
+  search: elasticsearch   # or memory
+
+postgres:
+  dsn: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+
+redis:
+  addr: localhost:6379
+
+rabbitmq:
+  url: amqp://guest:guest@localhost:5672/
+
+minio:
+  endpoint: localhost:9000
+  access_key_id: minioadmin
+  secret_access_key: minioadmin
+  bucket: notes
+
+elasticsearch:
+  addresses: [http://localhost:9200]

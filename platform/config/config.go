@@ -62,6 +62,49 @@ type Validator interface {
 // which is exactly the production case. A malformed one IS an error: silently
 // ignoring a file the operator wrote is worse than refusing to start.
 func Load[T any](opts Options) (*T, error) {
+	v, err := read(opts)
+	if err != nil {
+		return nil, err
+	}
+
+	// Viper only binds an env var it already knows as a key. Keys present in
+	// the struct but absent from both defaults and the file are invisible to
+	// AutomaticEnv, so bind them explicitly — otherwise a value that exists
+	// ONLY in the environment is silently dropped, which is the most confusing
+	// possible failure in a container.
+	//
+	// The key set comes from T by reflection, NOT from v.AllKeys(). AllKeys()
+	// is the union of what viper already knows — defaults, the file, and prior
+	// binds — so it cannot contain a struct-only key by construction: that is
+	// the definition of the set needing rescue. Binding AllKeys() alone bound
+	// exactly the keys that did not need it (ROADMAP P0-3 / review H-01).
+	//
+	// AllKeys() is still bound as well, for keys that live in the file but not
+	// in the struct.
+	var out T
+	for _, key := range Keys[T]() {
+		_ = v.BindEnv(key)
+	}
+	for _, key := range v.AllKeys() {
+		_ = v.BindEnv(key)
+	}
+	if err := v.Unmarshal(&out); err != nil {
+		return nil, fmt.Errorf("config: unmarshal into %T: %w", out, err)
+	}
+
+	if val, ok := any(&out).(Validator); ok {
+		if err := val.Validate(); err != nil {
+			return nil, fmt.Errorf("config: invalid: %w", err)
+		}
+	}
+	return &out, nil
+}
+
+// read builds the viper instance both Load and Open use: platform defaults,
+// the service's defaults, the optional file, then the environment. One
+// function, so a component's section and the service's own struct can never
+// be read with different rules.
+func read(opts Options) (*viper.Viper, error) {
 	v := viper.New()
 
 	name := opts.Name
@@ -105,38 +148,7 @@ func Load[T any](opts Options) (*T, error) {
 			return nil, fmt.Errorf("config: read %s.%s: %w", name, typ, err)
 		}
 	}
-
-	// Viper only binds an env var it already knows as a key. Keys present in
-	// the struct but absent from both defaults and the file are invisible to
-	// AutomaticEnv, so bind them explicitly — otherwise a value that exists
-	// ONLY in the environment is silently dropped, which is the most confusing
-	// possible failure in a container.
-	//
-	// The key set comes from T by reflection, NOT from v.AllKeys(). AllKeys()
-	// is the union of what viper already knows — defaults, the file, and prior
-	// binds — so it cannot contain a struct-only key by construction: that is
-	// the definition of the set needing rescue. Binding AllKeys() alone bound
-	// exactly the keys that did not need it (ROADMAP P0-3 / review H-01).
-	//
-	// AllKeys() is still bound as well, for keys that live in the file but not
-	// in the struct.
-	var out T
-	for _, key := range Keys[T]() {
-		_ = v.BindEnv(key)
-	}
-	for _, key := range v.AllKeys() {
-		_ = v.BindEnv(key)
-	}
-	if err := v.Unmarshal(&out); err != nil {
-		return nil, fmt.Errorf("config: unmarshal into %T: %w", out, err)
-	}
-
-	if val, ok := any(&out).(Validator); ok {
-		if err := val.Validate(); err != nil {
-			return nil, fmt.Errorf("config: invalid: %w", err)
-		}
-	}
-	return &out, nil
+	return v, nil
 }
 
 // ── the shared shape every service embeds ──────────────────────────────────
@@ -201,11 +213,22 @@ type Server struct {
 	// in main.go — which silently keeps the default 8080 when the value is a
 	// typo, so a mis-set port looks like it worked. Parsing here turns that
 	// into a boot failure with the offending value named.
-	Port            int           `mapstructure:"port"`
-	ReadTimeout     time.Duration `mapstructure:"read_timeout"`
-	WriteTimeout    time.Duration `mapstructure:"write_timeout"`
-	IdleTimeout     time.Duration `mapstructure:"idle_timeout"`
+	Port         int           `mapstructure:"port"`
+	ReadTimeout  time.Duration `mapstructure:"read_timeout"`
+	WriteTimeout time.Duration `mapstructure:"write_timeout"`
+	IdleTimeout  time.Duration `mapstructure:"idle_timeout"`
+	// ShutdownTimeout is the TOTAL time bootstrap allows for draining HTTP and
+	// gRPC, stopping workers and running closers after a stop. It was once a
+	// per-phase limit, which let shutdown run to three times this value and
+	// past Kubernetes' default 30 s grace period.
 	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout"`
+	// DrainDelay is how long the replica keeps serving after a stop SIGNAL
+	// while reporting not-ready, so the load balancer stops routing to it
+	// before the listener closes. Zero means no delay. It is spent before,
+	// and in addition to, ShutdownTimeout: keep DrainDelay + ShutdownTimeout
+	// below the orchestrator's grace period. Not applied when shutdown is
+	// caused by a failing worker or server, which should exit promptly.
+	DrainDelay time.Duration `mapstructure:"drain_delay"`
 	// MaxBodyBytes caps request bodies. Absent today fleet-wide, which
 	// SECURITY-REVIEW flags: without it any endpoint accepting JSON is a
 	// memory-exhaustion vector.
@@ -263,7 +286,10 @@ func PlatformDefaults() map[string]any {
 		"server.write_timeout":    "30s",
 		"server.idle_timeout":     "120s",
 		"server.shutdown_timeout": "20s",
-		"server.max_body_bytes":   1 << 20, // 1 MiB
+		// 5 s + the 20 s shutdown budget stays inside Kubernetes' default 30 s
+		// termination grace period. Set 0 for local runs that want instant ^C.
+		"server.drain_delay":    "5s",
+		"server.max_body_bytes": 1 << 20, // 1 MiB
 		// schema_mode has NO default, deliberately (ROADMAP P0-4 / review H-02).
 		// It used to default to "migrate", which meant an unconfigured pod
 		// applied DDL and N replicas raced each other for golang-migrate's

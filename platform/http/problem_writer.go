@@ -27,10 +27,14 @@ func withProblemWriter(pw ProblemWriter) func(http.Handler) http.Handler {
 }
 
 // respondProblem writes p through the router's ProblemWriter when the service
-// set one, else in the platform shape.
+// set one, else in the router's style (the DX shape by default).
 func respondProblem(w http.ResponseWriter, r *http.Request, p Problem) {
 	if pw, ok := r.Context().Value(problemWriterKey{}).(ProblemWriter); ok && pw != nil {
 		pw(w, r, p)
+		return
+	}
+	if s := styleOf(r); s != nil {
+		writeStyledProblem(w, s, p)
 		return
 	}
 	RespondProblem(w, p)

@@ -9,10 +9,18 @@ service can require.
 
 ## [Unreleased] — v0.5.0
 
-Sealing the public API (roadmap Phase 3, first part): the public API under `platform/` shows no third-party type
-except the escape hatches named in `api-escape-hatches.txt`, and a check keeps it that way. Every service builds
-and passes its tests against this release unchanged; the only service-visible behaviour change is one more metric
-on `/metrics` (below).
+Roadmap Phase 3, in two parts.
+
+**Sealing the public API:** the public API under `platform/` shows no third-party type except the escape hatches
+named in `api-escape-hatches.txt`, and a check keeps it that way. The only service-visible behaviour change from
+this part is one more metric on `/metrics` (below).
+
+**The stack** (owner decision 2026-12-11): an application names a **profile** and switches **components** on and
+off in `config.yaml`; bootstrap starts them in order, checks them, hands them to the application as interfaces, and
+closes them in reverse. Also the bootstrap fixes of the closed PR #35 and the two bootstrap gaps.
+
+Every service builds and passes its tests against this release unchanged. The one removal, `dxlog.GRPCCode`,
+existed only on `dev-next`. Behaviour changes for existing services are listed under **Changed**.
 
 ### Added
 
@@ -24,6 +32,33 @@ on `/metrics` (below).
 - `manifest.FromOpenAPIData(data []byte, opts)`: compiles an OpenAPI document given as YAML or JSON bytes, so a
   caller no longer imports the OpenAPI parser library to build the argument. A document that does not parse is
   `ErrInvalid`.
+- `platform/stack`: component kinds (database, cache, events, storage, search, identity, api), `Driver` (plain data
+  plus one `Open` function), `Profile` (a value: `Named`, `With`, `Enable`, `Disable`, `Optional`), `Resolve`
+  (profile defaults + the `stack:` block, every mistake reported with the choices that would work), `Start`
+  (dependency waves, parallel within a wave, rollback on a required failure, nil handle for a failed optional one).
+- `platform/profile`: the built-in profiles `Plain()` (PostgreSQL + plain JSON) and `DX()` (DX envelope, DX caller
+  resolution), and the drivers they offer: postgres; redis, memory; rabbitmq, memory; minio, s3, memory;
+  elasticsearch, memory; oidc, keycloak, dx; api dx, plain, envelope.
+- `bootstrap.Spec.Profile`; `App.Database()`, `Transactions()`, `Cache()`, `Events()`, `Storage()`, `Search()`,
+  `bootstrap.Use[T]` (custom kinds), `App.Stack()`; `App.HealthChecks()`, `Authenticator()`, `ResponseStyle()` for
+  `httpx.RouterSpec{App: app}`. Asking for a kind that is off stops the boot with the `config.yaml` lines that would
+  turn it on. `Database()` and `Transactions()` work with or without a profile (they return what `Deps.Postgres`
+  opened) and, unlike the `DB` and `Tx` fields, stop the boot when there is no database instead of returning nil.
+  Accessors may also be used in `Spec.GRPC`.
+  `DX_BOOT_MODE=config-check` prints the stack and validates every enabled component's block.
+- `platform/storage` (object storage port, memory store, `storage/s3` for S3 and MinIO, `storagetest` conformance
+  suite) and `platform/search` (search port with a small query type, memory engine, `search/elastic`,
+  `searchtest`), pulled forward from Phase 4.
+- `platform/http/style` and `RouterSpec.Style`: response styles `dx` (the default, unchanged), `plain` (RFC 9457
+  errors) and `envelope` (fixed fields and key names from config). `RouterSpec.App`. `Problem.Code`.
+- `errors.Define(code, status)` for an application's own error codes; `errors.CodeForStatus`.
+- `config.Open` / `config.Source`: reads blocks the service's struct does not declare, with Load's rules.
+- `server.drain_delay` (default 5s); `health.Registry.SetDraining`, `Draining`, `Names`.
+- `events/amqp` `Bus.Connected` and `Bus.WaitConnected(ctx)`: `Open` does not fail on an unreachable broker (the
+  publisher redials in the background), so the stack's rabbitmq driver waits up to 10 s for the first connection
+  and fails the boot with the broker's address otherwise; its readiness check includes the publisher.
+- `examples/quickstart` (a JSON API on PostgreSQL in about 90 lines) and `examples/stack-tour` (every component,
+  with a `compose.yaml`).
 
 ### Changed
 
@@ -33,6 +68,19 @@ on `/metrics` (below).
   service that registers `Collector()` itself still works (it gets "already registered").
 - `dxsql.Option`'s parameter is now an SDK-internal type, so options come only from SDK constructors
   (`dxsql.WithLogger`, `pgx.Tracer`). No service builds an `Option` by hand.
+- Shutdown: `server.shutdown_timeout` is one total budget (drain ≤50%, workers ≤75%, closers ≥25%), not a
+  per-phase limit. After a stop signal readiness reports 503 while the listeners keep serving for `drain_delay`.
+  **A service's shutdown now takes up to 5 s longer by default**: keep `drain_delay + shutdown_timeout` under the
+  orchestrator's grace period (Kubernetes 30 s; Docker Compose 10 s unless `stop_grace_period` is set), or set
+  `SERVER_DRAIN_DELAY=0s`.
+- gRPC keeps serving through the drain delay and drains beside HTTP, before workers stop (it used to stop at the
+  signal itself).
+- A `Background` worker that returns early (nil, before shutdown) is restarted with backoff instead of staying
+  stopped; backoff resets after a minute of healthy running.
+- New log lines: `boot stage done` (config, telemetry, migrations, components, wire), `component started`,
+  `stack`, one `started` summary, and one line per shutdown phase and closer.
+- openapi request validation: the problem's `errors` list names the failing field and never echoes the input; the
+  `ValidationDetail` hook still sets the detail.
 
 ### Deprecated
 

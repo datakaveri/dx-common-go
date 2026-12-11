@@ -285,8 +285,14 @@ func writeResult[Res any](w http.ResponseWriter, r *http.Request, res Res, o *op
 	// and the writer this package replaced omitted the key for them. Rendering
 	// an empty object instead would be a visible envelope change for every such
 	// endpoint. Setting the interface to nil is what lets omitempty fire.
-	if _, empty := body.(None); empty {
+	_, none := body.(None)
+	if none {
 		body = nil
+	}
+
+	if s := styleOf(r); s != nil {
+		writeStyledResult(w, r, s, status, body, info, none, o.logger(r))
+		return
 	}
 
 	env := envelope{Type: urn, Title: o.title, Detail: o.detail, Result: body, PaginationInfo: info}

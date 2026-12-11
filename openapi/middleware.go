@@ -66,7 +66,12 @@ func ValidationMiddleware(loader *Loader, cfg Config) func(http.Handler) http.Ha
 
 			if cfg.ValidateRequests {
 				if err := openapi3filter.ValidateRequest(r.Context(), input); err != nil {
-					dxerrors.WriteError(w, dxerrors.NewValidation(validationDetail(cfg, err)))
+					// The detail comes from the service's ValidationDetail hook (or
+					// the fixed default), so clients matching on it keep working;
+					// the errors list says WHICH field failed and why, never the
+					// value that was sent.
+					dxerrors.WriteError(w, dxerrors.NewValidation(validationDetail(cfg, err),
+						describeRequestError(err)))
 					return
 				}
 			}

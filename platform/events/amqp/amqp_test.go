@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"time"
 
 	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
 	"github.com/datakaveri/dx-common-go/platform/events"
@@ -140,5 +141,29 @@ func TestBusCheck(t *testing.T) {
 	b.runners, b.closed = nil, true
 	if err := b.Check(context.Background()); err == nil {
 		t.Error("a closed bus reported ready")
+	}
+}
+
+// TestWaitConnectedGivesUpOnAnUnreachableBroker: Open succeeds with no broker
+// (the publisher redials in the background), so a caller that must fail at
+// start-up relies on WaitConnected returning when its context ends instead of
+// waiting forever. Port 1 on loopback refuses at once; no broker is needed.
+func TestWaitConnectedGivesUpOnAnUnreachableBroker(t *testing.T) {
+	b, err := Open(Config{URL: "amqp://guest:guest@127.0.0.1:1/", Exchange: "t"})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = b.Close() }()
+	if b.Connected() {
+		t.Fatal("Connected reported true with no broker")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := b.WaitConnected(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("WaitConnected = %v, want context.DeadlineExceeded", err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("WaitConnected returned after %s, long after its context ended", took)
 	}
 }

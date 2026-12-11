@@ -220,3 +220,44 @@ func TestLegacyCodeValuesUnchanged(t *testing.T) {
 		}
 	}
 }
+
+func TestDefineApplicationCode(t *testing.T) {
+	code := errors.Define("CONTRACT_NOT_FOUND_TEST", http.StatusNotFound)
+	e := errors.New(code, "no contract with that id")
+	if e.HTTPStatus() != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", e.HTTPStatus())
+	}
+	if e.Title() != "Not Found" {
+		t.Errorf("title = %q", e.Title())
+	}
+	if e.URN() != errors.ErrNotFound.URN() {
+		t.Errorf("urn = %q, want the platform not-found type", e.URN())
+	}
+	if errors.Define("CONTRACT_NOT_FOUND_TEST", http.StatusNotFound) != code {
+		t.Error("redefining with the same status must be allowed")
+	}
+	for name, fn := range map[string]func(){
+		"platform code":    func() { errors.Define(errors.CodeNotFound, http.StatusNotFound) },
+		"two statuses":     func() { errors.Define("CONTRACT_NOT_FOUND_TEST", http.StatusGone) },
+		"non-error status": func() { errors.Define("OK_THING", http.StatusOK) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: Define did not panic", name)
+				}
+			}()
+			fn()
+		}()
+	}
+}
+
+func TestCodeForStatus(t *testing.T) {
+	for status, want := range map[int]errors.Code{
+		404: errors.CodeNotFound, 400: errors.CodeValidation, 504: errors.CodeServiceUnavailable, 418: errors.CodeInternal,
+	} {
+		if got := errors.CodeForStatus(status); got != want {
+			t.Errorf("CodeForStatus(%d) = %s, want %s", status, got, want)
+		}
+	}
+}
