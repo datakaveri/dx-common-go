@@ -69,7 +69,11 @@ func Plain() stack.Profile {
 // DX is the DX platform's conventions.
 //
 // On by default: database (postgres), identity (dx), api (dx). A DX service
-// turns on the cache, events, storage and search it uses in config.yaml.
+// turns on the cache, events, storage and search it uses in config.yaml, and
+// one without a database writes `database: off` there. The database stays on
+// by default because most DX services use one (12 of 20 on 2026-12-11; owner
+// decision the same day): forgetting the line fails at start-up, asking for
+// postgres.dsn, rather than silently running without it.
 func DX() stack.Profile {
 	return stack.NewProfile("dx", "DX platform conventions").
 		With(infrastructure...).
