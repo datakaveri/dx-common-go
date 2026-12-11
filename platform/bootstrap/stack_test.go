@@ -184,8 +184,10 @@ func TestDatabaseDeclaredTwiceIsRefused(t *testing.T) {
 	err := run(Spec[testConfig]{
 		Name: "svc", Profile: profile.Plain(),
 		Config: stackConfig(t, "postgres:\n  dsn: postgres://x@127.0.0.1:1/app\n"),
-		Deps:   func(*testConfig) Deps { return Deps{Postgres: Required(dxsql.Config{DSN: "postgres://x@127.0.0.1:1/app"})} },
-		Wire:   func(context.Context, *App[testConfig]) (http.Handler, error) { return nil, nil },
+		Deps: func(*testConfig) Deps {
+			return Deps{Postgres: Required(dxsql.Config{DSN: "postgres://x@127.0.0.1:1/app"})}
+		},
+		Wire: func(context.Context, *App[testConfig]) (http.Handler, error) { return nil, nil },
 	})
 	if err == nil || !strings.Contains(err.Error(), "database is declared twice") {
 		t.Fatalf("err = %v", err)
