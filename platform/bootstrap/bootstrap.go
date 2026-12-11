@@ -179,6 +179,9 @@ type App[C config.Configurer] struct {
 	groupCtx context.Context
 	closers  []closer
 	workers  []worker
+	// started is when Run began, so the start-up summary can say how long
+	// boot took.
+	started time.Time
 }
 
 type closer struct {
@@ -199,7 +202,9 @@ func (a *App[C]) Go(name string, fn func(context.Context) error) {
 }
 
 // Background supervises fn but does NOT let its failure stop the app: the error
-// is logged and the worker restarted with capped backoff.
+// is logged and the worker restarted with capped backoff. fn is expected to run
+// until its context is cancelled; returning early, even with nil, is treated
+// as a failure and restarted the same way.
 //
 // Use it for broker consumers, which die on ordinary connection churn. Treating
 // that as fatal turns a RabbitMQ restart into a fleet-wide outage.
@@ -289,6 +294,8 @@ func Run[C config.Configurer](spec Spec[C]) {
 
 // run is Run without the exit, so it is testable.
 func run[C config.Configurer](spec Spec[C]) error {
+	started := time.Now()
+
 	// 0. What role is this process playing? Read before anything else, so a
 	//    typo fails immediately rather than after a config load that may itself
 	//    fail for an unrelated reason and mask it.
@@ -337,7 +344,7 @@ func run[C config.Configurer](spec Spec[C]) error {
 
 	app := &App[C]{
 		Cfg: cfg, Logger: log, Log: logging.ToZap(log), Name: spec.Name, Version: spec.Version,
-		Health: health.New(),
+		Health: health.New(), started: started,
 	}
 
 	// 3a. Observability. After the logger so a failure is logged, and before
@@ -435,7 +442,16 @@ func run[C config.Configurer](spec Spec[C]) error {
 	return app.serve(ctx, handler, base)
 }
 
-// serve runs the HTTP server and every worker, then shuts down in order.
+// serve runs the HTTP server, the gRPC server and every worker, then shuts
+// down in order.
+//
+// Shutdown order, all inside ONE time budget (server.shutdown_timeout):
+//
+//  0. readiness reports down; on a stop signal the listeners keep serving for
+//     server.drain_delay so the load balancer stops routing here first;
+//  1. HTTP and gRPC drain together (up to the 50% mark of the budget);
+//  2. workers are cancelled and awaited (up to the 75% mark);
+//  3. closers run in reverse registration order (always at least the last 25%).
 func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Base) error {
 	g, gctx := errgroup.WithContext(ctx)
 	a.group, a.groupCtx = g, gctx
@@ -447,7 +463,6 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 	defer stopWorkers()
 
 	for _, w := range a.workers {
-		w := w
 		g.Go(func() error { return a.runWorker(workerCtx, w) })
 	}
 
@@ -480,39 +495,100 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 		return nil
 	})
 
-	// The gRPC listener shares the errgroup and the same cancellation, so it
-	// drains in the SAME ordered shutdown as HTTP rather than racing it — the
-	// defect this bootstrap exists to prevent, arriving on a second socket.
+	// The gRPC listener gets its OWN stop, not the errgroup's context. Sharing
+	// gctx stopped it the instant a signal arrived — before the drain delay and
+	// in parallel with nothing — so internal callers lost the replica while it
+	// still reported ready. Now it keeps serving through the drain delay and
+	// drains beside HTTP. It stays in the errgroup, so a failure to bind still
+	// brings the process down.
+	grpcCtx, stopGRPC := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopGRPC()
+	grpcDone := make(chan struct{})
 	if a.grpc != nil {
-		g.Go(func() error { return a.grpc.Serve(gctx) })
+		g.Go(func() error {
+			defer close(grpcDone)
+			return a.grpc.Serve(grpcCtx)
+		})
+	} else {
+		close(grpcDone)
 	}
+
+	// One line that says what this process is running, so an operator does not
+	// have to reconstruct it from a dozen start-up lines.
+	a.logStarted(ctx, srv.Addr)
 
 	// Wait for a signal or the first worker failure.
 	<-gctx.Done()
-	a.logger().InfoContext(ctx, "shutting down")
 
-	timeout := orDuration(base.Server.ShutdownTimeout, 20*time.Second)
-
-	// (a) Drain the server FIRST. The load balancer sees connections close and
-	//     stops sending work, and in-flight requests finish — including any
-	//     that are mid-write.
+	// ctx is the signal context: if it is done, a stop was requested. If only
+	// gctx is done, a server or worker failed.
+	signalled := ctx.Err() != nil
+	shutdownStarted := time.Now()
+	cause := "stop signal"
+	if !signalled {
+		cause = "a server or worker failed"
+	}
 	// WithoutCancel, not Background: ctx is already done by now, so deriving
-	// from it directly would give an expired context and drain nothing — but
-	// its values (trace id, deployment metadata) are still worth carrying into
-	// the shutdown spans.
-	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	// from it directly would give an expired context — but its values (trace
+	// id, deployment metadata) are still worth carrying into the shutdown.
+	logCtx := context.WithoutCancel(ctx)
+	a.logger().InfoContext(logCtx, "shutting down", slog.String("cause", cause))
+
+	// (0) Stop advertising readiness, then keep serving for drain_delay, so the
+	//     load balancer has removed this replica before its listeners close.
+	//     Closing first drops the requests routed during that propagation
+	//     window — on every rollout. Skipped when a component failed: that
+	//     replica should exit promptly, not linger.
+	if a.Health != nil {
+		a.Health.SetDraining()
+	}
+	if delay := base.Server.DrainDelay; signalled && delay > 0 {
+		a.logger().InfoContext(logCtx, "reporting not-ready before closing the listener",
+			slog.Duration("drain_delay", delay))
+		time.Sleep(delay)
+	}
+
+	// ONE budget for everything below, not one per phase. Per-phase limits let
+	// shutdown run to three times shutdown_timeout — 60 s by default, past
+	// Kubernetes' default 30 s grace period, so SIGKILL landed before closers
+	// ran and buffered audit and telemetry data was lost.
+	//
+	// The budget is split so a slow phase cannot starve the ones after it:
+	// draining may use up to the 50% mark, waiting for workers runs to the 75%
+	// mark, and closers always have at least the last 25%.
+	budget := orDuration(base.Server.ShutdownTimeout, 20*time.Second)
+	phaseStart := time.Now()
+	drainDeadline := phaseStart.Add(budget / 2)
+	workerDeadline := phaseStart.Add(budget * 3 / 4)
+	closeDeadline := phaseStart.Add(budget)
+
+	// (1) Drain HTTP and gRPC together. In-flight requests and calls finish —
+	//     including any that are mid-write. Together rather than one after the
+	//     other: they serve different callers, and draining one first would
+	//     only spend the other's share of the budget waiting.
+	shutCtx, cancel := context.WithDeadline(logCtx, drainDeadline)
 	defer cancel()
+	stopGRPC()
 	if err := srv.Shutdown(shutCtx); err != nil {
 		a.logger().WarnContext(shutCtx, "server did not drain cleanly", dxlog.Err(err))
 	}
+	if a.grpc != nil {
+		select {
+		case <-grpcDone:
+		case <-shutCtx.Done():
+			a.logger().WarnContext(logCtx, "grpc server did not drain within the budget")
+		}
+	}
+	a.logger().InfoContext(logCtx, "http drained", slog.Duration("took", time.Since(phaseStart)))
 
-	// (b) Only now stop the workers, so a consumer is not killed while the
+	// (2) Only now stop the workers, so a consumer is not killed while the
 	//     server is still accepting requests that depend on it.
 	stopWorkers()
+	phaseStart = time.Now()
 
-	// (c) Wait for in-flight work to finish, BOUNDED.
+	// Wait for in-flight work to finish, BOUNDED.
 	//
-	// Two defects lived in these three lines (ROADMAP P0-7 / review H-05):
+	// Two defects lived here (ROADMAP P0-7 / review H-05):
 	//
 	//   - The error was logged and then discarded, and serve() ended in
 	//     `return nil`. So a worker whose failure means the service is no
@@ -520,23 +596,30 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 	//     through this same errgroup — exited 0. Kubernetes reads that as
 	//     Completed, not CrashLoopBackOff: a service that never started looks
 	//     exactly like one that shut down cleanly.
-	//   - It was the only phase outside the timeout budget. Steps (a) and (d)
-	//     both bound their work; a worker that never returns hung shutdown here
-	//     until the orchestrator's grace period expired and SIGKILL landed.
+	//   - It was the only phase outside the timeout budget, so a worker that
+	//     never returns hung shutdown until SIGKILL.
 	//
 	// The error is captured, not returned yet: the closers below must still run
 	// so infrastructure is released either way.
-	workerErr := a.waitForWorkers(timeout)
+	workerErr := a.waitForWorkers(time.Until(workerDeadline))
+	if workerErr == nil {
+		a.logger().InfoContext(logCtx, "workers stopped", slog.Duration("took", time.Since(phaseStart)))
+	}
 
-	// (d) Close infrastructure, LIFO — the reverse of construction, so nothing
-	//     is closed while something that depends on it is still open.
-	closeCtx, cancelClose := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	// (3) Close infrastructure, LIFO — the reverse of construction, so nothing
+	//     is closed while something that depends on it is still open. Each
+	//     close is logged, so the order and any slow resource are visible.
+	closeCtx, cancelClose := context.WithDeadline(logCtx, closeDeadline)
 	defer cancelClose()
 	for i := len(a.closers) - 1; i >= 0; i-- {
 		c := a.closers[i]
+		start := time.Now()
 		if err := c.fn(closeCtx); err != nil {
 			a.logger().WarnContext(closeCtx, "closer failed", slog.String("name", c.name), dxlog.Err(err))
+			continue
 		}
+		a.logger().InfoContext(closeCtx, "closed", slog.String("name", c.name),
+			slog.Duration("took", time.Since(start)))
 	}
 
 	if workerErr != nil {
@@ -544,8 +627,42 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 		// and calls os.Exit(1).
 		return workerErr
 	}
-	a.logger().InfoContext(closeCtx, "stopped")
+	a.logger().InfoContext(logCtx, "stopped", slog.Duration("took", time.Since(shutdownStarted)))
 	return nil
+}
+
+// logStarted writes one summary line once every server and worker has been
+// launched: how long boot took, what is listening, which workers run, which
+// readiness checks exist, and the order closers will run at shutdown.
+func (a *App[C]) logStarted(ctx context.Context, httpAddr string) {
+	workers := make([]string, 0, len(a.workers))
+	for _, w := range a.workers {
+		name := w.name
+		if w.supervised {
+			name += " (supervised)"
+		}
+		workers = append(workers, name)
+	}
+	closeOrder := make([]string, 0, len(a.closers))
+	for i := len(a.closers) - 1; i >= 0; i-- {
+		closeOrder = append(closeOrder, a.closers[i].name)
+	}
+	var critical, optional []string
+	if a.Health != nil {
+		critical, optional = a.Health.Names()
+	}
+	attrs := []slog.Attr{
+		slog.String("http", httpAddr),
+		slog.Bool("grpc", a.grpc != nil),
+		slog.Any("workers", workers),
+		slog.Any("readiness_critical", critical),
+		slog.Any("readiness_optional", optional),
+		slog.Any("close_order", closeOrder),
+	}
+	if !a.started.IsZero() {
+		attrs = append([]slog.Attr{slog.Duration("boot", time.Since(a.started))}, attrs...)
+	}
+	a.logger().LogAttrs(ctx, slog.LevelInfo, "started", attrs...)
 }
 
 // waitForWorkers waits for the errgroup within the shutdown budget.
@@ -558,14 +675,29 @@ func (a *App[C]) waitForWorkers(timeout time.Duration) error {
 	done := make(chan error, 1)
 	go func() { done <- a.group.Wait() }()
 
-	select {
-	case err := <-done:
+	finished := func(err error) error {
 		// context.Canceled is the NORMAL path: stopWorkers cancelled them.
 		if err != nil && !errors.Is(err, context.Canceled) {
 			a.logger().Error("worker stopped with an error", dxlog.Err(err))
 			return err
 		}
 		return nil
+	}
+	// The budget left may already be zero or negative if the drain used its
+	// whole share. Workers that have already finished must still count as
+	// finished, so a ready result wins over an expired timer — select would
+	// otherwise pick between them at random.
+	if timeout <= 0 {
+		timeout = time.Millisecond
+	}
+	select {
+	case err := <-done:
+		return finished(err)
+	default:
+	}
+	select {
+	case err := <-done:
+		return finished(err)
 	case <-time.After(timeout):
 		a.logger().Error("workers did not stop within the shutdown budget",
 			slog.Duration("timeout", timeout))
@@ -573,9 +705,15 @@ func (a *App[C]) waitForWorkers(timeout time.Duration) error {
 	}
 }
 
-const (
+// Variables rather than constants so tests can shorten them.
+var (
 	workerRetryBase = 500 * time.Millisecond
 	workerRetryMax  = 30 * time.Second
+	// workerHealthyRun is how long a supervised worker must run before a
+	// failure counts as a fresh one. Without the reset, a worker that failed a
+	// few times at start-up and then ran for days still waited the full
+	// workerRetryMax after its next failure.
+	workerHealthyRun = time.Minute
 )
 
 // runWorker runs a worker, restarting a supervised one with capped backoff.
@@ -591,17 +729,27 @@ func (a *App[C]) runWorker(ctx context.Context, w worker) error {
 
 	delay := workerRetryBase
 	for {
+		ranFrom := time.Now()
 		err := w.fn(ctx)
 		if ctx.Err() != nil {
 			return nil // shutting down
 		}
-		if err == nil {
-			// A supervised worker that returns nil without cancellation has
-			// finished its job; restarting it would be a busy loop.
-			return nil
+		if time.Since(ranFrom) >= workerHealthyRun {
+			delay = workerRetryBase
 		}
-		a.logger().ErrorContext(ctx, "background worker failed — restarting",
-			slog.Duration("in", delay), dxlog.Err(err))
+		if err == nil {
+			// A Background worker runs until its context is cancelled; that
+			// is its contract. Returning early is a consumer loop that exited
+			// by mistake (a closed delivery channel, a broken select), and
+			// leaving it stopped meant the service silently stopped consuming
+			// while every probe stayed green. So it is restarted like a
+			// failure, with the same backoff, which also rules out a busy loop.
+			a.logger().WarnContext(ctx, "background worker returned early — restarting",
+				slog.Duration("in", delay))
+		} else {
+			a.logger().ErrorContext(ctx, "background worker failed — restarting",
+				slog.Duration("in", delay), dxlog.Err(err))
+		}
 
 		select {
 		case <-ctx.Done():
