@@ -17,15 +17,19 @@
 //     details ({type, title, status, detail, code}, application/problem+json).
 //
 //   - envelope: fixed fields of your choosing around the result, and errors
-//     with your own key names. Configured entirely in config.yaml:
+//     with your own key names, configured entirely in config.yaml.
 //
-//     api:
-//     success:
-//     fields: {status: SUCCESS}   # added to every successful response
-//     error:
-//     fields: {status: FAILED}
-//     code: error                 # {"error": "CONTRACT_NOT_FOUND", …}
-//     message: message            # {"message": "no contract with that id"}
+// An envelope configuration:
+//
+//	stack:
+//	  api: envelope
+//	api:
+//	  success:
+//	    fields: {status: SUCCESS}   # added to every successful response
+//	  error:
+//	    fields: {status: FAILED}
+//	    code: error                 # {"error": "CONTRACT_NOT_FOUND", …}
+//	    message: message            # {"message": "no contract with that id"}
 //
 // This package is data only (standard library); platform/http does the
 // rendering.
