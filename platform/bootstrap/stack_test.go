@@ -9,12 +9,78 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/datakaveri/dx-common-go/platform/cache"
 	"github.com/datakaveri/dx-common-go/platform/config"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
+	"github.com/datakaveri/dx-common-go/platform/events"
 	"github.com/datakaveri/dx-common-go/platform/http/style"
-	"github.com/datakaveri/dx-common-go/platform/profile"
+	"github.com/datakaveri/dx-common-go/platform/search"
 	"github.com/datakaveri/dx-common-go/platform/stack"
+	"github.com/datakaveri/dx-common-go/platform/storage"
 )
+
+// These tests run bootstrap with testProfile, small drivers defined here,
+// never the built-in profiles: bootstrap is what is under test (the real
+// drivers are tested in platform/profile), and the imports of a package's
+// tests reach every service that uses the package. `go mod tidy` records
+// checksums for its dependencies' test imports, so importing
+// platform/profile here put the S3 and Elasticsearch clients into every
+// bootstrap service's go.sum.
+func testProfile() stack.Profile {
+	value := func(k stack.Kind, name string, v func() any) stack.Driver {
+		return stack.Driver{Kind: k, Name: name, Open: func(context.Context, *stack.Env) (*stack.Unit, error) {
+			return &stack.Unit{Value: v()}, nil
+		}}
+	}
+	return stack.NewProfile("test", "bootstrap's tests").
+		With(
+			// postgres checks its block like the real driver and never connects.
+			stack.Driver{Kind: stack.Database, Name: "postgres", Config: func() any { return new(dsnBlock) },
+				Open: func(_ context.Context, env *stack.Env) (*stack.Unit, error) {
+					var b dsnBlock
+					if err := env.Config(&b); err != nil {
+						return nil, err
+					}
+					return nil, errors.New("postgres at " + b.DSN + ": unreachable")
+				}},
+			value(stack.Cache, "memory", func() any { return cache.New(cache.NewMemory()) }),
+			stack.Driver{Kind: stack.Cache, Name: "broken", Open: func(context.Context, *stack.Env) (*stack.Unit, error) {
+				return nil, errors.New("cache at 127.0.0.1:1: unreachable")
+			}},
+			value(stack.Events, "memory", func() any { return events.Bus(events.NewMemory()) }),
+			value(stack.Storage, "memory", func() any { return storage.Store(storage.NewMemory()) }),
+			stack.Driver{Kind: stack.Storage, Name: "files", Section: "files", Config: func() any { return new(bucketBlock) },
+				Open: func(context.Context, *stack.Env) (*stack.Unit, error) {
+					return &stack.Unit{Value: storage.Store(storage.NewMemory())}, nil
+				}},
+			value(stack.Search, "memory", func() any { return search.Engine(search.NewMemory()) }),
+			value(stack.API, "plain", func() any { return style.ForPlain() }),
+		).
+		Enable(stack.Database, "postgres").
+		Enable(stack.API, "plain")
+}
+
+type dsnBlock struct {
+	DSN string `mapstructure:"dsn"`
+}
+
+func (b dsnBlock) Validate() error {
+	if b.DSN == "" {
+		return errors.New("dsn is required")
+	}
+	return nil
+}
+
+type bucketBlock struct {
+	Bucket string `mapstructure:"bucket"`
+}
+
+func (b bucketBlock) Validate() error {
+	if b.Bucket == "" {
+		return errors.New("bucket is required")
+	}
+	return nil
+}
 
 // stackConfig writes config.yaml into a temp dir and returns options that
 // find it.
@@ -43,7 +109,7 @@ stack:
 `)
 	var checked bool
 	err := run(Spec[testConfig]{
-		Name: "svc", Config: opts, Profile: profile.Plain(),
+		Name: "svc", Config: opts, Profile: testProfile(),
 		Wire: func(ctx context.Context, app *App[testConfig]) (http.Handler, error) {
 			checked = true
 			if app.Cache() == nil || app.Events() == nil || app.Storage() == nil || app.Search() == nil {
@@ -61,7 +127,7 @@ stack:
 			if app.DB != nil {
 				t.Error("database is off, but app.DB is set")
 			}
-			if p := app.Stack(); p == nil || p.Profile.Name() != "plain" || len(p.Components) != 5 {
+			if p := app.Stack(); p == nil || p.Profile.Name() != "test" || len(p.Components) != 5 {
 				t.Errorf("Stack() = %+v", p)
 			}
 			return nil, errStopAfterWire
@@ -79,7 +145,7 @@ stack:
 // exactly what to write.
 func TestAskingForAKindThatIsOffFailsTheBoot(t *testing.T) {
 	err := run(Spec[testConfig]{
-		Name: "svc", Config: stackConfig(t, "stack:\n  database: off\n"), Profile: profile.Plain(),
+		Name: "svc", Config: stackConfig(t, "stack:\n  database: off\n"), Profile: testProfile(),
 		Wire: func(_ context.Context, app *App[testConfig]) (http.Handler, error) {
 			_ = app.Storage()
 			t.Error("Storage() returned although storage is off")
@@ -90,7 +156,7 @@ func TestAskingForAKindThatIsOffFailsTheBoot(t *testing.T) {
 	if !errors.As(err, &ne) {
 		t.Fatalf("err = %v, want a NotEnabledError", err)
 	}
-	for _, want := range []string{"storage is not enabled", "stack:\n    storage: memory", "memory, minio, s3"} {
+	for _, want := range []string{"storage is not enabled", "stack:\n    storage: files", "files, memory"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("message lacks %q:\n%s", want, err)
 		}
@@ -112,30 +178,27 @@ func TestAccessorWithoutAProfileExplainsWhy(t *testing.T) {
 
 func TestRequiredComponentFailureFailsTheBoot(t *testing.T) {
 	err := run(Spec[testConfig]{
-		Name: "svc", Profile: profile.Plain(),
-		Config: stackConfig(t, "stack:\n  database: off\n  cache: redis\nredis:\n  addr: 127.0.0.1:1\n  dial_timeout: 200ms\n"),
+		Name: "svc", Profile: testProfile(),
+		Config: stackConfig(t, "stack:\n  database: off\n  cache: broken\n"),
 		Wire: func(context.Context, *App[testConfig]) (http.Handler, error) {
 			t.Error("Wire ran although a required component failed")
 			return nil, nil
 		},
 	})
-	if err == nil || !strings.Contains(err.Error(), "start cache: redis: redis at 127.0.0.1:1") {
+	if err == nil || !strings.Contains(err.Error(), "start cache: broken: cache at 127.0.0.1:1") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 func TestOptionalComponentFailureGivesNil(t *testing.T) {
 	err := run(Spec[testConfig]{
-		Name: "svc", Profile: profile.Plain(),
+		Name: "svc", Profile: testProfile(),
 		Config: stackConfig(t, `
 stack:
   database: off
   cache:
-    use: redis
+    use: broken
     optional: true
-redis:
-  addr: 127.0.0.1:1
-  dial_timeout: 200ms
 `),
 		Wire: func(_ context.Context, app *App[testConfig]) (http.Handler, error) {
 			if app.Cache() != nil {
@@ -151,7 +214,7 @@ redis:
 
 func TestStackTypoFailsConfigCheck(t *testing.T) {
 	t.Setenv(bootModeEnv, modeConfigCheck)
-	err := run(Spec[testConfig]{Name: "svc", Profile: profile.Plain(),
+	err := run(Spec[testConfig]{Name: "svc", Profile: testProfile(),
 		Config: stackConfig(t, "stack:\n  cahce: redis\n")})
 	if err == nil || !strings.Contains(err.Error(), `has no kind "cahce"`) {
 		t.Fatalf("err = %v", err)
@@ -162,19 +225,19 @@ func TestStackTypoFailsConfigCheck(t *testing.T) {
 // enabled component's block without opening it.
 func TestConfigCheckValidatesComponentBlocks(t *testing.T) {
 	t.Setenv(bootModeEnv, modeConfigCheck)
-	err := run(Spec[testConfig]{Name: "svc", Profile: profile.Plain(),
-		Config: stackConfig(t, "stack:\n  storage: minio\n")})
+	err := run(Spec[testConfig]{Name: "svc", Profile: testProfile(),
+		Config: stackConfig(t, "stack:\n  storage: files\n")})
 	if err == nil {
-		t.Fatal("config-check approved a stack with no postgres dsn and no minio bucket")
+		t.Fatal("config-check approved a stack with no postgres dsn and no storage bucket")
 	}
-	for _, want := range []string{"database: postgres", "dsn is required", "storage: minio", "bucket is required"} {
+	for _, want := range []string{"database: postgres", "dsn is required", "storage: files", "bucket is required"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error lacks %q:\n%s", want, err)
 		}
 	}
 
-	ok := run(Spec[testConfig]{Name: "svc", Profile: profile.Plain(),
-		Config: stackConfig(t, "stack:\n  storage: minio\npostgres:\n  dsn: postgres://x@db/app\nminio:\n  bucket: files\n")})
+	ok := run(Spec[testConfig]{Name: "svc", Profile: testProfile(),
+		Config: stackConfig(t, "stack:\n  storage: files\npostgres:\n  dsn: postgres://x@db/app\nfiles:\n  bucket: b\n")})
 	if ok != nil {
 		t.Errorf("a complete stack failed config-check: %v", ok)
 	}
@@ -182,7 +245,7 @@ func TestConfigCheckValidatesComponentBlocks(t *testing.T) {
 
 func TestDatabaseDeclaredTwiceIsRefused(t *testing.T) {
 	err := run(Spec[testConfig]{
-		Name: "svc", Profile: profile.Plain(),
+		Name: "svc", Profile: testProfile(),
 		Config: stackConfig(t, "postgres:\n  dsn: postgres://x@127.0.0.1:1/app\n"),
 		Deps: func(*testConfig) Deps {
 			return Deps{Postgres: Required(dxsql.Config{DSN: "postgres://x@127.0.0.1:1/app"})}
@@ -220,8 +283,8 @@ func TestFailedBootClosesWhatItOpened(t *testing.T) {
 // config.yaml that turns it back on.
 func TestDatabaseWhenOffFailsTheBoot(t *testing.T) {
 	err := run(Spec[testConfig]{
-		Name: "svc", Profile: profile.DX(),
-		Config: stackConfig(t, "stack:\n  database: off\nworkload_verifier:\n  enforcement: \"off\"\n"),
+		Name: "svc", Profile: testProfile(),
+		Config: stackConfig(t, "stack:\n  database: off\n"),
 		Wire: func(_ context.Context, app *App[testConfig]) (http.Handler, error) {
 			_ = app.Database()
 			t.Error("Database() returned although the database is off")
@@ -272,7 +335,7 @@ func TestDatabaseOptionalAndDownIsNil(t *testing.T) {
 			},
 		},
 		"stack": {
-			Name: "svc", Profile: profile.Plain(),
+			Name: "svc", Profile: testProfile(),
 			Config: stackConfig(t, "stack:\n  database: {use: postgres, optional: true}\npostgres:\n  dsn: "+down+"\n"),
 		},
 	}
@@ -295,7 +358,7 @@ func TestDatabaseOptionalAndDownIsNil(t *testing.T) {
 // the same mistake there is a boot error, not a crash.
 func TestAccessorInGRPCHookFailsTheBoot(t *testing.T) {
 	err := run(Spec[testConfig]{
-		Name: "svc", Config: stackConfig(t, "stack:\n  database: off\n"), Profile: profile.Plain(),
+		Name: "svc", Config: stackConfig(t, "stack:\n  database: off\n"), Profile: testProfile(),
 		Wire: func(context.Context, *App[testConfig]) (http.Handler, error) { return http.NotFoundHandler(), nil },
 		GRPC: func(app *App[testConfig]) (Servable, error) {
 			_ = app.Database()
