@@ -7,6 +7,54 @@ API, and says so here under **Changed** or **Removed**, with what a service has 
 The `v2.4.RC*` tags predate this policy. Go does not accept them as module versions; `v0.3.0` is the first tag a
 service can require.
 
+## [Unreleased] — v0.5.0 (the stack)
+
+The stack (roadmap Phase 3, owner decision 2026-12-11): an application names a **profile** and switches
+**components** on and off in `config.yaml`; bootstrap starts them in order, checks them, hands them to the
+application as interfaces, and closes them in reverse. Also the bootstrap fixes of the closed PR #35 and the two
+bootstrap gaps. Every service builds and passes its tests against this release unchanged
+(`scripts/apidiff.sh`: additions only). Behaviour changes for existing services are listed under **Changed**.
+
+### Added
+
+- `platform/stack`: component kinds (database, cache, events, storage, search, identity, api), `Driver` (plain data
+  plus one `Open` function), `Profile` (a value: `Named`, `With`, `Enable`, `Disable`, `Optional`), `Resolve`
+  (profile defaults + the `stack:` block, every mistake reported with the choices that would work), `Start`
+  (dependency waves, parallel within a wave, rollback on a required failure, nil handle for a failed optional one).
+- `platform/profile`: the built-in profiles `Plain()` (PostgreSQL + plain JSON) and `DX()` (DX envelope, DX caller
+  resolution), and the drivers they offer: postgres; redis, memory; rabbitmq, memory; minio, s3, memory;
+  elasticsearch, memory; oidc, keycloak, dx; api dx, plain, envelope.
+- `bootstrap.Spec.Profile`; `App.Cache()`, `Events()`, `Storage()`, `Search()`, `bootstrap.Use[T]` (custom kinds),
+  `App.Stack()`; `App.HealthChecks()`, `Authenticator()`, `ResponseStyle()` for `httpx.RouterSpec{App: app}`.
+  Asking for a kind that is off stops the boot with the `config.yaml` lines that would turn it on.
+  `DX_BOOT_MODE=config-check` prints the stack and validates every enabled component's block.
+- `platform/storage` (object storage port, memory store, `storage/s3` for S3 and MinIO, `storagetest` conformance
+  suite) and `platform/search` (search port with a small query type, memory engine, `search/elastic`,
+  `searchtest`), pulled forward from Phase 4.
+- `platform/http/style` and `RouterSpec.Style`: response styles `dx` (the default, unchanged), `plain` (RFC 9457
+  errors) and `envelope` (fixed fields and key names from config). `RouterSpec.App`. `Problem.Code`.
+- `errors.Define(code, status)` for an application's own error codes; `errors.CodeForStatus`.
+- `config.Open` / `config.Source`: reads blocks the service's struct does not declare, with Load's rules.
+- `server.drain_delay` (default 5s); `health.Registry.SetDraining`, `Draining`, `Names`.
+- `examples/quickstart` (a JSON API on PostgreSQL in about 90 lines) and `examples/stack-tour` (every component,
+  with a `compose.yaml`).
+
+### Changed
+
+- Shutdown: `server.shutdown_timeout` is one total budget (drain ≤50%, workers ≤75%, closers ≥25%), not a
+  per-phase limit. After a stop signal readiness reports 503 while the listeners keep serving for `drain_delay`.
+  **A service's shutdown now takes up to 5 s longer by default**: keep `drain_delay + shutdown_timeout` under the
+  orchestrator's grace period (Kubernetes 30 s; Docker Compose 10 s unless `stop_grace_period` is set), or set
+  `SERVER_DRAIN_DELAY=0s`.
+- gRPC keeps serving through the drain delay and drains beside HTTP, before workers stop (it used to stop at the
+  signal itself).
+- A `Background` worker that returns early (nil, before shutdown) is restarted with backoff instead of staying
+  stopped; backoff resets after a minute of healthy running.
+- New log lines: `boot stage done` (config, telemetry, migrations, components, wire), `component started`,
+  `stack`, one `started` summary, and one line per shutdown phase and closer.
+- openapi request validation: the problem's `errors` list names the failing field and never echoes the input; the
+  `ValidationDetail` hook still sets the detail.
+
 ## [Unreleased] — v0.4.0
 
 The enforcement kit (roadmap Phase 2): one lint configuration and one set of analyzers for every service, shipped with

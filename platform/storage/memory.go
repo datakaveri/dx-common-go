@@ -39,7 +39,7 @@ func (m *Memory) Put(ctx context.Context, key string, r io.Reader, size int64, c
 	if err := validKey(key); err != nil {
 		return err
 	}
-	var src io.Reader = r
+	src := r
 	if size >= 0 {
 		src = io.LimitReader(r, size)
 	}

@@ -75,24 +75,24 @@ func Run(t *testing.T, newStore func(t *testing.T) storage.Store) {
 
 	t.Run("GetRange", func(t *testing.T) {
 		s := newStore(t)
-		put(t, s, "storagetest/range", "0123456789")
-		if got := read(t, s, "storagetest/range", 2, 3); got != "234" {
+		put(ctx, t, s, "storagetest/range", "0123456789")
+		if got := read(ctx, t, s, "storagetest/range", 2, 3); got != "234" {
 			t.Errorf("range 2+3 = %q, want 234", got)
 		}
-		if got := read(t, s, "storagetest/range", 7, 0); got != "789" {
+		if got := read(ctx, t, s, "storagetest/range", 7, 0); got != "789" {
 			t.Errorf("range 7+rest = %q, want 789", got)
 		}
 	})
 
 	t.Run("CopyDeleteList", func(t *testing.T) {
 		s := newStore(t)
-		put(t, s, "storagetest/dir/one", "1")
-		put(t, s, "storagetest/dir/two", "2")
-		put(t, s, "storagetest/other", "x")
+		put(ctx, t, s, "storagetest/dir/one", "1")
+		put(ctx, t, s, "storagetest/dir/two", "2")
+		put(ctx, t, s, "storagetest/other", "x")
 		if err := s.Copy(ctx, "storagetest/dir/one", "storagetest/dir/three"); err != nil {
 			t.Fatalf("Copy: %v", err)
 		}
-		if got := read(t, s, "storagetest/dir/three", 0, 0); got != "1" {
+		if got := read(ctx, t, s, "storagetest/dir/three", 0, 0); got != "1" {
 			t.Errorf("copied body = %q, want 1", got)
 		}
 		if err := s.Delete(ctx, "storagetest/dir/two"); err != nil {
@@ -118,16 +118,16 @@ func Run(t *testing.T, newStore func(t *testing.T) storage.Store) {
 	})
 }
 
-func put(t *testing.T, s storage.Store, key, body string) {
+func put(ctx context.Context, t *testing.T, s storage.Store, key, body string) {
 	t.Helper()
-	if err := s.Put(context.Background(), key, strings.NewReader(body), int64(len(body)), ""); err != nil {
+	if err := s.Put(ctx, key, strings.NewReader(body), int64(len(body)), ""); err != nil {
 		t.Fatalf("Put %s: %v", key, err)
 	}
 }
 
-func read(t *testing.T, s storage.Store, key string, offset, length int64) string {
+func read(ctx context.Context, t *testing.T, s storage.Store, key string, offset, length int64) string {
 	t.Helper()
-	r, _, err := s.GetRange(context.Background(), key, offset, length)
+	r, _, err := s.GetRange(ctx, key, offset, length)
 	if err != nil {
 		t.Fatalf("GetRange %s: %v", key, err)
 	}

@@ -9,6 +9,33 @@ cd examples
 go build ./...
 ```
 
+## `quickstart`
+
+A complete JSON API on PostgreSQL (create, read, list notes) for a developer who knows nothing about DX. It names
+the `plain` profile, so responses are plain JSON and errors are RFC 9457 problem details; the database, migrations,
+logging, health checks, metrics and shutdown come from the SDK.
+
+```bash
+cd examples/quickstart
+POSTGRES_DSN="postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" go run .
+curl -X POST localhost:8080/api/notes -d '{"title":"hello"}'
+curl localhost:8080/api/notes
+```
+
+## `stack-tour`
+
+Every component kind the stack offers, used the way an application uses it: notes in PostgreSQL, cached on read,
+attachments in object storage, full-text search fed by an event per new note. The code names no driver;
+`config.yaml`'s `stack:` block picks them, so the same binary runs on real infrastructure or entirely in memory.
+
+```bash
+cd examples/stack-tour
+docker compose up -d          # PostgreSQL, Redis, RabbitMQ, MinIO, Elasticsearch
+go run .
+DX_BOOT_MODE=config-check go run .                      # print the stack and check its settings
+STACK_CACHE=memory STACK_EVENTS=memory STACK_STORAGE=memory STACK_SEARCH=memory go run .
+```
+
 ## `minimal-service`
 
 The canonical service wiring in one `main.go`. It is deliberately tiny (one table, one endpoint, one background

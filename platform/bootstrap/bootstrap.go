@@ -39,6 +39,7 @@ import (
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
+	"github.com/datakaveri/dx-common-go/platform/stack"
 )
 
 // Spec declares what a service needs.
@@ -90,6 +91,22 @@ type Spec[C config.Configurer] struct {
 	// Wire built, and before serve, so a misconfigured surface fails the boot
 	// rather than leaving the service half-listening.
 	GRPC func(*App[C]) (Servable, error)
+
+	// Profile is the application's stack: which infrastructure it runs,
+	// picked from a curated set (platform/profile: Plain, DX, or a profile of
+	// the project's own) and adjusted in config.yaml:
+	//
+	//	stack:
+	//	  cache: redis
+	//	  storage: minio
+	//
+	// Bootstrap starts the components in dependency order, registers their
+	// readiness checks, hands them to Wire (app.DB, app.Cache(),
+	// app.Storage() …) and closes them in reverse at shutdown.
+	//
+	// Leave it zero to keep declaring dependencies through Deps. Deps still
+	// declares Migrations either way.
+	Profile stack.Profile
 }
 
 // Servable is a long-running listener bootstrap supervises. It exists so the
@@ -182,6 +199,11 @@ type App[C config.Configurer] struct {
 	// started is when Run began, so the start-up summary can say how long
 	// boot took.
 	started time.Time
+	// stack holds the running components when the Spec declares a Profile.
+	stack *stack.Started
+	// served is set once serve owns shutdown; until then a failed boot
+	// closes what it opened itself.
+	served bool
 }
 
 type closer struct {
@@ -320,6 +342,22 @@ func run[C config.Configurer](spec Spec[C]) error {
 	}
 	base := (*cfg).PlatformConfig()
 
+	// 2b. The stack, when the service declares a profile: the profile's
+	//     defaults plus config.yaml's `stack:` block, ordered by what each
+	//     component needs. Resolved before config-check returns, so a typo in
+	//     the stack block fails the check too.
+	var plan *stack.Plan
+	var src *config.Source
+	if !spec.Profile.IsZero() {
+		if src, err = config.Open(spec.Config); err != nil {
+			return err
+		}
+		if plan, err = stack.Resolve(spec.Profile, src); err != nil {
+			return fmt.Errorf("stack: %w", err)
+		}
+	}
+	configTook := time.Since(started)
+
 	// 2a. config-check stops here: the configuration decoded and passed
 	//     Validate(), which is the whole verdict this mode exists to give.
 	//
@@ -329,6 +367,12 @@ func run[C config.Configurer](spec Spec[C]) error {
 	//     tested. Deliberately not a config key either — it must be readable
 	//     before any config exists.
 	if mode == modeConfigCheck {
+		if plan != nil {
+			if err := plan.CheckConfig(src); err != nil {
+				return fmt.Errorf("stack: %w", err)
+			}
+			fmt.Fprintf(os.Stderr, "%s\n", plan)
+		}
 		fmt.Fprintf(os.Stderr, "%s: config ok (%s=%s — not starting)\n", spec.Name, bootModeEnv, mode)
 		return nil
 	}
@@ -341,6 +385,7 @@ func run[C config.Configurer](spec Spec[C]) error {
 		return fmt.Errorf("build logger: %w", err)
 	}
 	slog.SetDefault(log)
+	stage(ctx, log, "config", configTook)
 
 	app := &App[C]{
 		Cfg: cfg, Logger: log, Log: logging.ToZap(log), Name: spec.Name, Version: spec.Version,
@@ -358,6 +403,7 @@ func run[C config.Configurer](spec Spec[C]) error {
 	//     spans emitted while the other closers ran. It shares the shutdown
 	//     budget with them; a reserved telemetry flush budget is tracked
 	//     separately (OBSERVABILITY_PLAN review P1-11).
+	stageStart := time.Now()
 	otelShutdown, oerr := observability.Init(ctx, observability.Config{
 		ServiceName: spec.Name,
 		Version:     spec.Version,
@@ -370,18 +416,46 @@ func run[C config.Configurer](spec Spec[C]) error {
 		log.WarnContext(ctx, "observability init failed; continuing without tracing", dxlog.Err(oerr))
 	}
 	app.Closer("observability", otelShutdown)
+	stage(ctx, log, "telemetry", time.Since(stageStart))
+
+	// From here on something may be open. A boot that fails before serve
+	// takes over closes it again, newest first, rather than leaving it to the
+	// process exit.
+	defer func() {
+		if !app.served {
+			app.closeAll(context.WithoutCancel(ctx))
+		}
+	}()
 
 	var deps Deps
 	if spec.Deps != nil {
 		deps = spec.Deps(cfg)
 	}
+	if plan != nil {
+		logPlan(ctx, log, plan)
+		if deps.Postgres != nil && plan.Running(stack.Database) {
+			return fmt.Errorf("the database is declared twice: in Deps.Postgres and in the %q profile's stack; "+
+				"keep one (to use the stack's, remove Deps.Postgres)", plan.Profile.Name())
+		}
+		// Migrations read the stack database's block, so the schema is
+		// applied by the same settings the pool will use.
+		if deps.Migrations != nil && plan.Running(stack.Database) {
+			var pg dxsql.Config
+			if err := src.Decode("postgres", &pg, nil); err != nil {
+				return err
+			}
+			deps.Postgres = Required(pg)
+		}
+	}
 
 	// 4. Migrations, before the pool. DDL takes locks, and no repository may be
 	//    handed a pool whose schema is not yet current.
 	if deps.Migrations != nil {
+		stageStart = time.Now()
 		if err := runMigrations(ctx, deps, base, log, mode); err != nil {
 			return err
 		}
+		stage(ctx, log, "migrations", time.Since(stageStart))
 	}
 
 	// 4a. migrate-only stops here — the PreSync Job's whole job is done.
@@ -400,8 +474,22 @@ func run[C config.Configurer](spec Spec[C]) error {
 		return nil
 	}
 
-	// 5. Stores.
-	if deps.Postgres != nil {
+	// 5. Stores: the stack's components, in dependency order, or the
+	//    database declared through Deps.
+	stageStart = time.Now()
+	if plan != nil {
+		if err := app.startStack(ctx, plan, src); err != nil {
+			return err
+		}
+		if v, ok := app.stack.Value(stack.Database); ok && v != nil {
+			db, isDB := v.(dxsql.DB)
+			if !isDB {
+				return fmt.Errorf("stack: the database driver returned a %T, not a dxsql.DB", v)
+			}
+			app.DB, app.Tx = db, dxsql.NewManager(db)
+		}
+	}
+	if deps.Postgres != nil && (plan == nil || !plan.Running(stack.Database)) {
 		db, err := dxsql.Open(ctx, deps.Postgres.Config, dxsql.WithLogger(log))
 		switch {
 		case err != nil && deps.Postgres.Optional:
@@ -416,8 +504,11 @@ func run[C config.Configurer](spec Spec[C]) error {
 		}
 	}
 
+	stage(ctx, log, "components", time.Since(stageStart))
+
 	// 6. The only service-specific step.
-	handler, err := spec.Wire(ctx, app)
+	stageStart = time.Now()
+	handler, err := callWire(ctx, spec.Wire, app)
 	if err != nil {
 		return fmt.Errorf("wire: %w", err)
 	}
@@ -438,7 +529,9 @@ func run[C config.Configurer](spec Spec[C]) error {
 		}
 		app.grpc = gsrv
 	}
+	stage(ctx, log, "wire", time.Since(stageStart))
 
+	app.served = true
 	return app.serve(ctx, handler, base)
 }
 
@@ -629,6 +722,27 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 	}
 	a.logger().InfoContext(logCtx, "stopped", slog.Duration("took", time.Since(shutdownStarted)))
 	return nil
+}
+
+// stage logs one finished boot stage and how long it took, so a slow start
+// can be read from the logs: which stage, and (from the component lines)
+// which component.
+func stage(ctx context.Context, log *slog.Logger, name string, took time.Duration) {
+	log.InfoContext(ctx, "boot stage done", slog.String("stage", name), slog.Duration("took", took))
+}
+
+// closeAll runs the closers, newest first, for a boot that failed before
+// serve took over shutdown.
+func (a *App[C]) closeAll(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for i := len(a.closers) - 1; i >= 0; i-- {
+		c := a.closers[i]
+		if err := c.fn(ctx); err != nil {
+			a.logger().WarnContext(ctx, "closer failed", slog.String("name", c.name), dxlog.Err(err))
+		}
+	}
+	a.closers = nil
 }
 
 // logStarted writes one summary line once every server and worker has been

@@ -37,6 +37,9 @@ func NewProfile(name, summary string) Profile {
 	}
 }
 
+// IsZero reports whether p is the zero Profile: no name and no drivers.
+func (p Profile) IsZero() bool { return p.name == "" && len(p.drivers) == 0 }
+
 // Name is the profile's name.
 func (p Profile) Name() string { return p.name }
 

@@ -39,15 +39,15 @@ func waitListening(t *testing.T, port int) {
 	t.Fatalf("server on port %d never started listening", port)
 }
 
-func waitResult(t *testing.T, done <-chan error, within time.Duration) (error, time.Duration) {
+func waitResult(t *testing.T, done <-chan error, within time.Duration) (time.Duration, error) {
 	t.Helper()
 	start := time.Now()
 	select {
 	case err := <-done:
-		return err, time.Since(start)
+		return time.Since(start), err
 	case <-time.After(within):
 		t.Fatalf("serve did not return within %s", within)
-		return nil, 0
+		return 0, nil
 	}
 }
 
@@ -76,7 +76,7 @@ func TestDrainDelayKeepsServingWhileNotReady(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	if err, _ := waitResult(t, done, 5*time.Second); err != nil {
+	if _, err := waitResult(t, done, 5*time.Second); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
 	if _, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", base.Server.Port)); err == nil {
@@ -102,7 +102,7 @@ func TestNoDrainDelayWhenAComponentFails(t *testing.T) {
 	go func() {
 		done <- app.serve(context.Background(), http.NotFoundHandler(), base)
 	}()
-	err, took := waitResult(t, done, 4*time.Second)
+	took, err := waitResult(t, done, 4*time.Second)
 	if err == nil {
 		t.Fatal("serve returned nil after a worker failed")
 	}
@@ -144,7 +144,7 @@ func TestShutdownTimeoutIsATotalBudget(t *testing.T) {
 	_, stop, done := serveAsync(t, app, base)
 	stop()
 
-	err, took := waitResult(t, done, 5*time.Second)
+	took, err := waitResult(t, done, 5*time.Second)
 	if err == nil {
 		t.Error("serve returned nil although a worker outlived the budget")
 	}
@@ -168,7 +168,7 @@ func TestShutdownIsObservable(t *testing.T) {
 	base.Server.ShutdownTimeout = 2 * time.Second
 	_, stop, done := serveAsync(t, app, base)
 	stop()
-	if err, _ := waitResult(t, done, 5*time.Second); err != nil {
+	if _, err := waitResult(t, done, 5*time.Second); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
 
@@ -235,7 +235,7 @@ func TestGRPCDrainsInTheOrderedShutdown(t *testing.T) {
 
 	signalAt := time.Now()
 	stop()
-	if err, _ := waitResult(t, done, 5*time.Second); err != nil {
+	if _, err := waitResult(t, done, 5*time.Second); err != nil {
 		t.Fatalf("serve: %v", err)
 	}
 

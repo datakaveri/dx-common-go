@@ -102,3 +102,25 @@ func TestSourceValueAndKeys(t *testing.T) {
 		t.Errorf("Keys(stack) = %v", got)
 	}
 }
+
+// TestSourceIsSafeForConcurrentUse: the stack decodes component blocks in
+// parallel; viper alone races (caught by -race in bootstrap's tests).
+func TestSourceIsSafeForConcurrentUse(t *testing.T) {
+	src, err := config.Open(sourceConfig(t, "a:\n  addr: x\nb:\n  addr: y\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	for _, section := range []string{"a", "b", "c", "d"} {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			var r redisBlock
+			_ = src.Decode(section, &r, map[string]any{"db": 1})
+			_ = src.Value(section + ".addr")
+			_ = src.Keys(section)
+		}()
+	}
+	for range 4 {
+		<-done
+	}
+}

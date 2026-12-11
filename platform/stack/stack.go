@@ -113,6 +113,10 @@ type Driver struct {
 	// Defaults are this driver's config defaults, keyed relative to its
 	// block. They apply below the config file and the environment.
 	Defaults map[string]any
+	// Config, when set, returns a pointer to a new value of the driver's
+	// config type. It lets a config check (DX_BOOT_MODE=config-check) decode
+	// and validate the block without opening anything. Optional.
+	Config func() any
 	// Open builds and connects the component. It should verify the backend
 	// is reachable, so a wrong address fails the boot with the driver named.
 	Open func(ctx context.Context, env *Env) (*Unit, error)
@@ -187,6 +191,11 @@ type NotEnabledError struct {
 }
 
 func (e *NotEnabledError) Error() string {
+	if e.Profile == "" {
+		return fmt.Sprintf("%s is not available: this application declares no profile, so it runs no stack. "+
+			"Set Profile in its bootstrap.Spec (for example profile.Plain()), then turn %s on in config.yaml",
+			e.Kind, e.Kind)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s is not enabled, but the application uses it. Turn it on in config.yaml:\n\n", e.Kind)
 	example := "<driver>"

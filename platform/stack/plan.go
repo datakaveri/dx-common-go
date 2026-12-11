@@ -193,6 +193,23 @@ func (p *Plan) order() error {
 	return nil
 }
 
+// CheckConfig decodes and validates the config block of every component in
+// the plan, without opening anything, so a rendered environment can be
+// checked with no backend in reach. Drivers without a Config func are
+// skipped; every problem is reported at once.
+func (p *Plan) CheckConfig(src Source) error {
+	var errs []error
+	for _, c := range p.Components {
+		if c.Driver.Config == nil {
+			continue
+		}
+		if err := src.Decode(c.Driver.section(), c.Driver.Config(), c.Driver.Defaults); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", c.Name(), err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // Running reports whether kind is part of the plan.
 func (p *Plan) Running(k Kind) bool {
 	return slices.ContainsFunc(p.Components, func(c Component) bool { return c.Kind == k })
@@ -238,7 +255,7 @@ func (p *Plan) String() string {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\n", k, driver, comp.From, wave[k], strings.Join(others, ", "))
 	}
 	fmt.Fprintln(tw, "logging\tslog (built in)\t\t\t")
-	fmt.Fprintln(tw, "telemetry\tOpenTelemetry (built in; on when observability.otlp_endpoint is set)\t\t\t")
+	fmt.Fprintln(tw, "telemetry\tOpenTelemetry (built in)\t\t\t")
 	_ = tw.Flush()
 	return b.String()
 }

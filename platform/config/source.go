@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/spf13/viper"
 )
@@ -16,8 +17,13 @@ import (
 // service's own struct: the stack's switches (`stack:`) and each component's
 // block (`postgres:`, `redis:`, `minio:` …). A service does not declare those
 // fields to get them read; the component that needs a block reads it here.
+//
+// It is safe for concurrent use: the stack starts independent components in
+// parallel, and each reads its own block. viper is not safe for concurrent
+// use, so every method holds mu.
 type Source struct {
-	v *viper.Viper
+	mu sync.Mutex
+	v  *viper.Viper
 }
 
 // Open reads the configuration with the same discovery and precedence as
@@ -42,6 +48,8 @@ func (s *Source) Decode(section string, out any, defaults map[string]any) error 
 	if rv.Kind() != reflect.Pointer || rv.IsNil() {
 		return fmt.Errorf("config: Decode(%q) needs a non-nil pointer, got %T", section, out)
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	prefix := strings.ToLower(section) + "."
 	for k, val := range defaults {
 		s.v.SetDefault(prefix+strings.ToLower(k), val)
@@ -75,6 +83,8 @@ func (s *Source) Decode(section string, out any, defaults map[string]any) error 
 // environment (STACK_CACHE) or a default, or nil when it is set nowhere. A
 // block comes back as a map.
 func (s *Source) Value(key string) any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	key = strings.ToLower(key)
 	_ = s.v.BindEnv(key)
 	return s.v.Get(key)
@@ -83,6 +93,8 @@ func (s *Source) Value(key string) any {
 // Keys lists the setting names directly under section ("stack" → "cache",
 // "events" …), from the file and defaults, sorted.
 func (s *Source) Keys(section string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	prefix := strings.ToLower(section) + "."
 	var out []string
 	for _, k := range s.v.AllKeys() {
