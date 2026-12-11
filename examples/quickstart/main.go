@@ -52,7 +52,7 @@ func main() {
 			return bootstrap.Deps{Migrations: bootstrap.Migrations(migrations, "migrations", "schema_migrations_quickstart")}
 		},
 		Wire: func(_ context.Context, app *bootstrap.App[Config]) (http.Handler, error) {
-			notes := dxsql.NewRepo[note](app.DB, dxsql.WithTable[note]("notes"))
+			notes := dxsql.NewRepo[note](app.Database(), dxsql.WithTable[note]("notes"))
 			api := &api{notes: notes}
 			return httpx.NewRouter(httpx.RouterSpec{Base: "/api", App: app},
 				httpx.Routes("/notes",

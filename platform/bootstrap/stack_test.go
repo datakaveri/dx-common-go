@@ -214,3 +214,95 @@ func TestFailedBootClosesWhatItOpened(t *testing.T) {
 		t.Errorf("closed = %v, want b then a", closed)
 	}
 }
+
+// TestDatabaseWhenOffFailsTheBoot: Database() catches at start-up what the DB
+// field cannot (a nil that would fail at the first query), with the line of
+// config.yaml that turns it back on.
+func TestDatabaseWhenOffFailsTheBoot(t *testing.T) {
+	err := run(Spec[testConfig]{
+		Name: "svc", Profile: profile.DX(),
+		Config: stackConfig(t, "stack:\n  database: off\nworkload_verifier:\n  enforcement: \"off\"\n"),
+		Wire: func(_ context.Context, app *App[testConfig]) (http.Handler, error) {
+			_ = app.Database()
+			t.Error("Database() returned although the database is off")
+			return nil, nil
+		},
+	})
+	var ne *stack.NotEnabledError
+	if !errors.As(err, &ne) {
+		t.Fatalf("err = %v, want a NotEnabledError", err)
+	}
+	for _, want := range []string{"database is not enabled", "database: postgres"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("message lacks %q:\n%s", want, err)
+		}
+	}
+}
+
+// TestDatabaseNeverDeclaredFailsTheBoot: without a profile, Database() names
+// both ways to declare one.
+func TestDatabaseNeverDeclaredFailsTheBoot(t *testing.T) {
+	err := run(Spec[testConfig]{
+		Name: "svc", Config: stackConfig(t, ""),
+		Wire: func(_ context.Context, app *App[testConfig]) (http.Handler, error) {
+			_ = app.Database()
+			return nil, nil
+		},
+	})
+	if err == nil {
+		t.Fatal("boot succeeded with no database")
+	}
+	for _, want := range []string{"declares none", "Profile", "Deps.Postgres"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("message lacks %q:\n%s", want, err)
+		}
+	}
+}
+
+// TestDatabaseOptionalAndDownIsNil: a database declared optional that failed
+// to start is the one case Database() returns nil, on both paths.
+func TestDatabaseOptionalAndDownIsNil(t *testing.T) {
+	const down = "postgres://x@127.0.0.1:1/app?connect_timeout=1"
+	cases := map[string]Spec[testConfig]{
+		"Deps.Postgres": {
+			Name: "svc", Config: stackConfig(t, ""),
+			Deps: func(*testConfig) Deps {
+				return Deps{Postgres: &Dep[dxsql.Config]{Config: dxsql.Config{DSN: down}, Optional: true}}
+			},
+		},
+		"stack": {
+			Name: "svc", Profile: profile.Plain(),
+			Config: stackConfig(t, "stack:\n  database: {use: postgres, optional: true}\npostgres:\n  dsn: "+down+"\n"),
+		},
+	}
+	for name, spec := range cases {
+		t.Run(name, func(t *testing.T) {
+			spec.Wire = func(_ context.Context, app *App[testConfig]) (http.Handler, error) {
+				if app.Database() != nil {
+					t.Error("an optional database that failed is not nil")
+				}
+				return nil, errStopAfterWire
+			}
+			if err := run(spec); !errors.Is(err, errStopAfterWire) {
+				t.Fatalf("err = %v, want the boot to reach Wire", err)
+			}
+		})
+	}
+}
+
+// TestAccessorInGRPCHookFailsTheBoot: Spec.GRPC may use the accessors too, and
+// the same mistake there is a boot error, not a crash.
+func TestAccessorInGRPCHookFailsTheBoot(t *testing.T) {
+	err := run(Spec[testConfig]{
+		Name: "svc", Config: stackConfig(t, "stack:\n  database: off\n"), Profile: profile.Plain(),
+		Wire: func(context.Context, *App[testConfig]) (http.Handler, error) { return http.NotFoundHandler(), nil },
+		GRPC: func(app *App[testConfig]) (Servable, error) {
+			_ = app.Database()
+			return nil, nil
+		},
+	})
+	var ne *stack.NotEnabledError
+	if !errors.As(err, &ne) {
+		t.Fatalf("err = %v, want a NotEnabledError from the gRPC hook", err)
+	}
+}

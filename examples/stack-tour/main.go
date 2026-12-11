@@ -62,7 +62,7 @@ func main() {
 		},
 		Wire: func(_ context.Context, app *bootstrap.App[Config]) (http.Handler, error) {
 			a := &api{
-				notes: dxsql.NewRepo[note](app.DB, dxsql.WithTable[note]("notes")),
+				notes: dxsql.NewRepo[note](app.Database(), dxsql.WithTable[note]("notes")),
 				cache: app.Cache().Namespace("notes").TTL(time.Minute),
 				files: app.Storage(),
 				index: app.Search().Index("notes"),

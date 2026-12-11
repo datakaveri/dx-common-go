@@ -8,6 +8,7 @@ import (
 
 	"github.com/datakaveri/dx-common-go/platform/cache"
 	"github.com/datakaveri/dx-common-go/platform/config"
+	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 	"github.com/datakaveri/dx-common-go/platform/events"
 	"github.com/datakaveri/dx-common-go/platform/http/style"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
@@ -23,6 +24,38 @@ import (
 // not a runtime condition, so it stops the boot with a message that says
 // which line of config.yaml would turn the kind on. A kind declared optional
 // (`optional: true`) that failed to start gives nil, and Wire must cope.
+
+// Database is the SQL database: the stack's (`stack: database: postgres`) or,
+// for an application without a Profile, the one Deps.Postgres opened.
+//
+// Prefer it to the DB field: when the application has no database (the kind
+// is off, or nothing declared one), Database stops the boot with the fix
+// spelled out, where DB is a nil that fails at the first query. It is nil
+// only for a database declared optional that failed to start.
+func (a *App[C]) Database() dxsql.DB {
+	switch {
+	case a.DB != nil:
+		return a.DB
+	case a.stack != nil:
+		return Use[dxsql.DB](a, stack.Database)
+	case a.dbDeclared:
+		return nil // Deps.Postgres optional, and it failed to start
+	default:
+		panic(errNoDatabase)
+	}
+}
+
+// errNoDatabase is Database's boot error for an application that declared
+// neither a Profile nor Deps.Postgres.
+var errNoDatabase = &noDatabaseError{}
+
+type noDatabaseError struct{}
+
+func (*noDatabaseError) Error() string {
+	return "database is not available: the application uses it but declares none. " +
+		"Set Profile in its bootstrap.Spec (profile.Plain() and profile.DX() run PostgreSQL by default, " +
+		"from the postgres: block of config.yaml), or declare Deps.Postgres"
+}
 
 // Cache is the cache (`stack: cache: redis` or `memory`).
 func (a *App[C]) Cache() cache.Cache { return Use[cache.Cache](a, stack.Cache) }
@@ -138,14 +171,29 @@ func logPlan(ctx context.Context, log *slog.Logger, plan *stack.Plan) {
 // a boot error rather than a crash.
 func callWire[C config.Configurer](ctx context.Context, wire func(context.Context, *App[C]) (http.Handler, error),
 	app *App[C]) (h http.Handler, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			if ne, ok := r.(*stack.NotEnabledError); ok {
-				err = ne
-				return
-			}
-			panic(r)
-		}
-	}()
+	defer recoverMissing(&err)
 	return wire(ctx, app)
+}
+
+// callGRPC is callWire for Spec.GRPC, which may use the accessors too.
+func callGRPC[C config.Configurer, S any](build func(*App[C]) (S, error), app *App[C]) (s S, err error) {
+	defer recoverMissing(&err)
+	return build(app)
+}
+
+// recoverMissing turns an accessor's panic for a component the application
+// does not run into the boot error it describes. Any other panic goes on.
+func recoverMissing(err *error) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	switch e := r.(type) {
+	case *stack.NotEnabledError:
+		*err = e
+	case *noDatabaseError:
+		*err = e
+	default:
+		panic(r)
+	}
 }

@@ -185,9 +185,16 @@ type App[C config.Configurer] struct {
 	Name    string
 	Version string
 
-	// DB and Tx are nil unless Deps.Postgres was declared.
+	// DB and Tx are the database and its transaction manager: the stack's,
+	// or the one Deps.Postgres opened. Both are nil when the application has
+	// no database. Database() is the same DB, but stops the boot instead of
+	// returning nil when there is none.
 	DB dxsql.DB
 	Tx dxsql.Manager
+
+	// dbDeclared records that Deps.Postgres was declared, so Database() can
+	// tell "optional and failed" (nil) from "never declared" (boot error).
+	dbDeclared bool
 
 	Health *health.Registry
 
@@ -490,6 +497,7 @@ func run[C config.Configurer](spec Spec[C]) error {
 		}
 	}
 	if deps.Postgres != nil && (plan == nil || !plan.Running(stack.Database)) {
+		app.dbDeclared = true
 		db, err := dxsql.Open(ctx, deps.Postgres.Config, dxsql.WithLogger(log))
 		switch {
 		case err != nil && deps.Postgres.Optional:
@@ -523,7 +531,7 @@ func run[C config.Configurer](spec Spec[C]) error {
 	//     would mean the P0-2 rollout could land on one transport and not the
 	//     other, which is indistinguishable from it having landed.
 	if spec.GRPC != nil {
-		gsrv, gerr := spec.GRPC(app)
+		gsrv, gerr := callGRPC(spec.GRPC, app)
 		if gerr != nil {
 			return fmt.Errorf("grpc server: %w", gerr)
 		}
