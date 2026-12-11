@@ -130,3 +130,40 @@ func TestCustomProfileInAFewLines(t *testing.T) {
 		t.Error("building a custom profile changed the built-in one")
 	}
 }
+
+// TestBlocksAreValidated: each infrastructure driver refuses an incomplete
+// settings block before anything is opened, and says what to set. (Moved here
+// from bootstrap's tests, which use light test drivers.)
+func TestBlocksAreValidated(t *testing.T) {
+	plan, err := stack.Resolve(profile.DX(), source(t, "stack:\n  storage: minio\n  events: rabbitmq\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = plan.CheckConfig(source(t, "workload_verifier:\n  enforcement: \"off\"\n"))
+	if err == nil {
+		t.Fatal("an empty postgres, minio and rabbitmq configuration passed")
+	}
+	for _, want := range []string{
+		"database: postgres", "dsn is required", "database: off", // the hint for the 8 services without one
+		"storage: minio", "bucket is required",
+		"events: rabbitmq", "url is required",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error lacks %q:\n%s", want, err)
+		}
+	}
+}
+
+// TestUnreachableRedisNamesTheAddress: a required driver that cannot connect
+// fails its start with the address, so the boot error points at the setting.
+func TestUnreachableRedisNamesTheAddress(t *testing.T) {
+	src := source(t, "stack:\n  database: off\n  cache: redis\nredis:\n  addr: 127.0.0.1:1\n  dial_timeout: 200ms\n")
+	plan, err := stack.Resolve(profile.Plain(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = stack.Start(context.Background(), plan, src, slog.New(slog.DiscardHandler), "svc")
+	if err == nil || !strings.Contains(err.Error(), "redis at 127.0.0.1:1") {
+		t.Fatalf("err = %v", err)
+	}
+}
