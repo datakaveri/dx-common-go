@@ -62,6 +62,49 @@ type Validator interface {
 // which is exactly the production case. A malformed one IS an error: silently
 // ignoring a file the operator wrote is worse than refusing to start.
 func Load[T any](opts Options) (*T, error) {
+	v, err := read(opts)
+	if err != nil {
+		return nil, err
+	}
+
+	// Viper only binds an env var it already knows as a key. Keys present in
+	// the struct but absent from both defaults and the file are invisible to
+	// AutomaticEnv, so bind them explicitly — otherwise a value that exists
+	// ONLY in the environment is silently dropped, which is the most confusing
+	// possible failure in a container.
+	//
+	// The key set comes from T by reflection, NOT from v.AllKeys(). AllKeys()
+	// is the union of what viper already knows — defaults, the file, and prior
+	// binds — so it cannot contain a struct-only key by construction: that is
+	// the definition of the set needing rescue. Binding AllKeys() alone bound
+	// exactly the keys that did not need it (ROADMAP P0-3 / review H-01).
+	//
+	// AllKeys() is still bound as well, for keys that live in the file but not
+	// in the struct.
+	var out T
+	for _, key := range Keys[T]() {
+		_ = v.BindEnv(key)
+	}
+	for _, key := range v.AllKeys() {
+		_ = v.BindEnv(key)
+	}
+	if err := v.Unmarshal(&out); err != nil {
+		return nil, fmt.Errorf("config: unmarshal into %T: %w", out, err)
+	}
+
+	if val, ok := any(&out).(Validator); ok {
+		if err := val.Validate(); err != nil {
+			return nil, fmt.Errorf("config: invalid: %w", err)
+		}
+	}
+	return &out, nil
+}
+
+// read builds the viper instance both Load and Open use: platform defaults,
+// the service's defaults, the optional file, then the environment. One
+// function, so a component's section and the service's own struct can never
+// be read with different rules.
+func read(opts Options) (*viper.Viper, error) {
 	v := viper.New()
 
 	name := opts.Name
@@ -105,38 +148,7 @@ func Load[T any](opts Options) (*T, error) {
 			return nil, fmt.Errorf("config: read %s.%s: %w", name, typ, err)
 		}
 	}
-
-	// Viper only binds an env var it already knows as a key. Keys present in
-	// the struct but absent from both defaults and the file are invisible to
-	// AutomaticEnv, so bind them explicitly — otherwise a value that exists
-	// ONLY in the environment is silently dropped, which is the most confusing
-	// possible failure in a container.
-	//
-	// The key set comes from T by reflection, NOT from v.AllKeys(). AllKeys()
-	// is the union of what viper already knows — defaults, the file, and prior
-	// binds — so it cannot contain a struct-only key by construction: that is
-	// the definition of the set needing rescue. Binding AllKeys() alone bound
-	// exactly the keys that did not need it (ROADMAP P0-3 / review H-01).
-	//
-	// AllKeys() is still bound as well, for keys that live in the file but not
-	// in the struct.
-	var out T
-	for _, key := range Keys[T]() {
-		_ = v.BindEnv(key)
-	}
-	for _, key := range v.AllKeys() {
-		_ = v.BindEnv(key)
-	}
-	if err := v.Unmarshal(&out); err != nil {
-		return nil, fmt.Errorf("config: unmarshal into %T: %w", out, err)
-	}
-
-	if val, ok := any(&out).(Validator); ok {
-		if err := val.Validate(); err != nil {
-			return nil, fmt.Errorf("config: invalid: %w", err)
-		}
-	}
-	return &out, nil
+	return v, nil
 }
 
 // ── the shared shape every service embeds ──────────────────────────────────
