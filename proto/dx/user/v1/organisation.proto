@@ -20,6 +20,13 @@ service OrganisationService {
   // NOT_FOUND when the organisation has no admin; INVALID_ARGUMENT for an
   // org_id that is not a UUID.
   rpc GetOrgAdmin(GetOrgAdminRequest) returns (GetOrgAdminResponse);
+
+  // GetDepartments is where a user stands in an organisation's departments
+  // (Java OrganizationUserDepartmentDAO.getByUser and DeptAdminScopeResolver).
+  // dx-catalogue-go asks it which department owns a new item, and which items
+  // a department admin may verify and list. A user who is not a member is an
+  // answer, not an error; INVALID_ARGUMENT for ids that are not UUIDs.
+  rpc GetDepartments(GetDepartmentsRequest) returns (GetDepartmentsResponse);
 }
 
 message GetOrgAdminRequest {
@@ -30,4 +37,27 @@ message GetOrgAdminRequest {
 message GetOrgAdminResponse {
   // The admin's user id (Keycloak subject), UUID.
   string user_id = 1;
+}
+
+message GetDepartmentsRequest {
+  // The organisation, UUID.
+  string org_id = 1;
+  // The user, UUID.
+  string user_id = 2;
+  // A department to look up as well, UUID; may be empty.
+  string department_id = 3;
+}
+
+message GetDepartmentsResponse {
+  // Whether the user is a member of the organisation, and its admin.
+  bool member = 1;
+  bool org_admin = 2;
+  // The departments the user belongs to, whatever their role in each.
+  repeated string member_of = 3;
+  // The departments the user administers, and those strictly below them. One
+  // may be in both. Empty unless the user is a department admin.
+  repeated string administers = 4;
+  repeated string administers_below = 5;
+  // Whether department_id is a department of the organisation.
+  bool department_exists = 6;
 }

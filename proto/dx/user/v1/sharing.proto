@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package dx.user.v1;
+
+option go_package = "github.com/datakaveri/dx-common-go/grpc/userpb;userpb";
+
+// SharingService answers which catalogue items are shared with a user, from
+// the shared_asset_visibility table dx-user-go owns.
+//
+// Internal only. The caller is the verified WORKLOAD (metadata, checked by the
+// platform interceptor); dx-user-go keeps an allowlist of callers
+// (sharing_callers). A caller not listed is PERMISSION_DENIED.
+service SharingService {
+  // ListSharedItems is Java getAssetsSharedWithMe, for dx-catalogue-go: an
+  // active share makes a PRIVATE item visible to the user.
+  //
+  // INVALID_ARGUMENT for ids that are not UUIDs.
+  rpc ListSharedItems(ListSharedItemsRequest) returns (ListSharedItemsResponse);
+}
+
+message ListSharedItemsRequest {
+  // The user, UUID.
+  string user_id = 1;
+  // The user's organisation, UUID. Empty: only shares with the user directly.
+  string org_id = 2;
+}
+
+message ListSharedItemsResponse {
+  // Each shared item's id, once.
+  repeated string item_ids = 1;
+}
