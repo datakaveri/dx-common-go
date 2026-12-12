@@ -360,8 +360,13 @@ type Item struct {
 	// principal and which fields are personal
 	// (platform/authz/accessrequest.PersonalData). Empty otherwise.
 	PersonalDataJson string `protobuf:"bytes,9,opt,name=personal_data_json,json=personalDataJson,proto3" json:"personal_data_json,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The department that owns the item (UUID); empty when none does.
+	HierarchyNodeId string `protobuf:"bytes,10,opt,name=hierarchy_node_id,json=hierarchyNodeId,proto3" json:"hierarchy_node_id,omitempty"`
+	// The item's type as its document spells it, e.g. adex:DataBank: the last
+	// of its types, as Java's share listings report it.
+	StoredType    string `protobuf:"bytes,11,opt,name=stored_type,json=storedType,proto3" json:"stored_type,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Item) Reset() {
@@ -457,6 +462,20 @@ func (x *Item) GetPersonalDataJson() string {
 	return ""
 }
 
+func (x *Item) GetHierarchyNodeId() string {
+	if x != nil {
+		return x.HierarchyNodeId
+	}
+	return ""
+}
+
+func (x *Item) GetStoredType() string {
+	if x != nil {
+		return x.StoredType
+	}
+	return ""
+}
+
 var File_dx_catalogue_v1_catalogue_proto protoreflect.FileDescriptor
 
 const file_dx_catalogue_v1_catalogue_proto_rawDesc = "" +
@@ -477,7 +496,7 @@ const file_dx_catalogue_v1_catalogue_proto_rawDesc = "" +
 	"\fis_delegator\x18\x02 \x01(\bR\visDelegator\x12\x10\n" +
 	"\x03did\x18\x03 \x01(\tR\x03did\"8\n" +
 	"\x19GetItemWithAccessResponse\x12\x1b\n" +
-	"\titem_json\x18\x01 \x01(\fR\bitemJson\"\xad\x02\n" +
+	"\titem_json\x18\x01 \x01(\fR\bitemJson\"\xfa\x02\n" +
 	"\x04Item\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x12\n" +
@@ -487,7 +506,11 @@ const file_dx_catalogue_v1_catalogue_proto_rawDesc = "" +
 	"\x0forganization_id\x18\x06 \x01(\tR\x0eorganizationId\x12+\n" +
 	"\x11organization_name\x18\a \x01(\tR\x10organizationName\x12#\n" +
 	"\raccess_policy\x18\b \x01(\tR\faccessPolicy\x12,\n" +
-	"\x12personal_data_json\x18\t \x01(\tR\x10personalDataJson2\xb8\x02\n" +
+	"\x12personal_data_json\x18\t \x01(\tR\x10personalDataJson\x12*\n" +
+	"\x11hierarchy_node_id\x18\n" +
+	" \x01(\tR\x0fhierarchyNodeId\x12\x1f\n" +
+	"\vstored_type\x18\v \x01(\tR\n" +
+	"storedType2\xb8\x02\n" +
 	"\x10CatalogueService\x12L\n" +
 	"\aGetItem\x12\x1f.dx.catalogue.v1.GetItemRequest\x1a .dx.catalogue.v1.GetItemResponse\x12j\n" +
 	"\x11GetItemAccessInfo\x12).dx.catalogue.v1.GetItemAccessInfoRequest\x1a*.dx.catalogue.v1.GetItemAccessInfoResponse\x12j\n" +
