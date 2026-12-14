@@ -280,6 +280,12 @@ func Where(preds []Pred, start int) (string, []any) {
 	return b.String(), args[start:]
 }
 
+// OrderBy renders orders as an ORDER BY clause, with a leading space and the
+// keyword, or "" for none. Exported, like Where, so a hand-written statement
+// can splice in the order a ListSchema resolved (Compile) instead of building
+// its own from client input. Column names are quoted.
+func OrderBy(orders []Order) string { return orderBy(orders) }
+
 func orderBy(orders []Order) string {
 	if len(orders) == 0 {
 		return ""

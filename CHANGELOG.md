@@ -81,6 +81,9 @@ listener. Every service builds and passes its tests against this release unchang
   `spec.Alias("endtime", "endTime")` keeps those clients working; a request with both names is a 400. `Allow`
   accepts names the spec does not parse (a search term the handler reads, or parameters existing clients send
   that the endpoint ignores). Both return a new spec and panic on a contract mistake, like `MustNew`.
+- `dxsql.OrderBy(orders)`: renders a resolved order (`ListSchema.Compile`) as an ORDER BY clause, the sibling of
+  `dxsql.Where`, for hand-written statements the query builder cannot express (dx-user-go reads asset requests
+  as `to_jsonb`).
 
 ### Changed
 

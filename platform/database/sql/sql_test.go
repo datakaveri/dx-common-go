@@ -586,3 +586,13 @@ func TestCheckSatisfiesHealthChecker(t *testing.T) {
 		t.Error("stats must report the configured pool size")
 	}
 }
+
+func TestOrderByRendersAResolvedOrder(t *testing.T) {
+	if got := sql.OrderBy(nil); got != "" {
+		t.Errorf("no orders: %q, want empty", got)
+	}
+	got := sql.OrderBy([]sql.Order{sql.Desc("created_at"), sql.Asc("id")})
+	if want := ` ORDER BY "created_at" DESC, "id" ASC`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
