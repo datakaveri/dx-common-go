@@ -168,6 +168,12 @@ type Env struct {
 	Logger *slog.Logger
 	// Service is the application's name, for prefixes and client names.
 	Service string
+	// Optional is true when the application declared this component optional
+	// (`optional: true`). A driver whose backend can come up later should
+	// then return a unit that connects in the background instead of failing
+	// Open: the application keeps a working handle, and readiness reports
+	// the component without depending on it.
+	Optional bool
 
 	src      Source
 	section  string

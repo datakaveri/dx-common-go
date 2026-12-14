@@ -40,7 +40,7 @@ func Start(ctx context.Context, plan *Plan, src Source, log *slog.Logger, servic
 		var wg sync.WaitGroup
 		for i, c := range wave {
 			env := &Env{
-				Logger: log, Service: service, src: src,
+				Logger: log, Service: service, Optional: c.Optional, src: src,
 				section: c.Driver.section(), defaults: c.Driver.Defaults,
 				deps: map[Kind]any{},
 			}

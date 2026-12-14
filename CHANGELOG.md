@@ -13,6 +13,30 @@ Roadmap Phase 4, "fill the gaps" (owner's order, 2026-12-14): the platform stops
 then gets homes for event consumers, gRPC clients, e-mail, auditing, metrics, migrations, scheduling and a TLS
 listener. Every service builds and passes its tests against this release unchanged.
 
+### Added
+
+- **Existing message contracts on the event bus** (owner decision 2026-12-14: wire format unchanged). `Topic.Raw()`
+  publishes the payload alone, byte for byte what today's consumers read (dx-authz-go's `org.member.*` and `policy.*`
+  messages); `Topic.To(destination)` publishes to another exchange, `To(events.Direct)` straight to the queue the
+  topic names (RabbitMQ's default exchange: the controlplane's e-mail queue is read that way). `Event.Format`
+  (`Envelope`, `Raw`) and `Event.Destination` say how an event travels and are not part of the envelope; the outbox
+  keeps both beside the stored envelope (old rows read as envelopes). On receipt a message is an envelope when it is a
+  JSON object with a non-empty `type` and a `payload` (dx-authz-go's rule), raw otherwise (then `Type` is the routing
+  key and `ID` the AMQP message id); a body that is not JSON is still quarantined. A typed subscriber on a raw topic
+  reads both shapes.
+- **The consumer runner's home is the bus.** Subscribe options attach a consumer to an existing topology instead of
+  the `<group>.<topic>` queue: `events.Queue(name)`, `events.Bind(patterns...)` (topic-exchange wildcards, which the
+  in-memory bus now follows too: `events.Matches`), `events.From(exchange)`. `Topic.Subscribe` and the new
+  `events.Subscribe` take them; a bus implements `events.SubscriberWith` to honour them (both SDK buses do), and one
+  that does not refuses options rather than ignoring them. The RabbitMQ bus keeps the runner it had (reconnect,
+  attempt cap, dead-letter queue, trace continuation).
+- `rabbitmq.exchange_name` is accepted as another name for `rabbitmq.exchange` (several services' configs use it);
+  `exchange` wins when both are set.
+- **Optional components connect in the background.** `stack.Env.Optional` tells a driver the component was
+  declared `optional: true`; the RabbitMQ driver then keeps a bus that is down at start-up (publishes fail until it
+  connects, consumers start when it does, readiness reports it without depending on it) instead of handing the
+  application nil. A required broker that is down still stops the boot with its host named.
+
 ### Changed
 
 - **No `platform/` package imports a legacy package any more, directly or indirectly** (Phase 4 exit criterion).
@@ -25,6 +49,8 @@ listener. Every service builds and passes its tests against this release unchang
 - The migration runner's home is now **`platform/database/migrate`**, and its `Run` takes a context and a
   `*slog.Logger`: `Run(ctx, cfg, fsys, dir, logger)`. `database/postgres/migrate` keeps the old zap signature and
   forwards. Bootstrap's `Spec.Migrations` is unchanged.
+- `Topic.Subscribe` takes trailing `...SubscribeOption`. Calls compile unchanged; only a method value stored in a
+  variable of the old function type would need the new type (none in the fleet).
 
 ## [Unreleased] — v0.5.0
 

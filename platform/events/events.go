@@ -20,6 +20,22 @@
 // put `type Delivery = amqp.Delivery` in every consumer's signature and made
 // eight services import the driver directly.
 //
+// # Existing message contracts
+//
+// By default a message travels inside the Event envelope (id, type, version,
+// payload). A service that already publishes a message another service reads
+// keeps that contract byte for byte with a raw topic, which sends the payload
+// alone; Subscribe on a raw topic accepts both shapes:
+//
+//	var MemberAdded = events.NewTopic[OrgMessage]("org.member.added").Raw().To("authz")
+//
+// To names a destination other than the bus's default (on RabbitMQ, the
+// exchange). Subscribe options (Queue, Bind, From) attach a consumer to a
+// queue and bindings that already exist, instead of the "<group>.<topic>"
+// queue the bus would create:
+//
+//	Policies.Subscribe(bus, "authz", h, events.Queue("authz-policy"), events.Bind("policy.*"))
+//
 // Layer: L3 (adapter). Depends on L0 and platform/database/sql only.
 package events
 
@@ -75,7 +91,34 @@ type Event struct {
 	// published, which can be much later for an outbox row.
 	OccurredAt time.Time       `json:"occurredAt"`
 	Payload    json.RawMessage `json:"payload"`
+
+	// Format is how the event travels: Envelope (this struct as JSON) or Raw
+	// (Payload alone). Not part of the envelope itself. On a received event,
+	// Raw means the message was not an envelope: Type is then the routing
+	// name it arrived under, ID the transport's message id, Version 0.
+	Format Format `json:"-"`
+	// Destination is where Publish sends the event when it is not the bus's
+	// default (on RabbitMQ, the exchange). Empty: the bus's default. Not part
+	// of the envelope.
+	Destination string `json:"-"`
 }
+
+// Direct is the destination that bypasses routing: the message goes straight
+// to the queue named by the topic (on RabbitMQ, the default exchange). For a
+// consumer that reads a named queue nobody binds, such as the controlplane's
+// e-mail queue.
+const Direct = "\x00direct"
+
+// Format is an event's wire shape.
+type Format string
+
+const (
+	// Envelope sends the whole Event as JSON. The zero value.
+	Envelope Format = ""
+	// Raw sends the payload alone, as services did before the envelope: the
+	// shape an existing consumer of an existing message expects.
+	Raw Format = "raw"
+)
 
 // Bus publishes and subscribes. One implementation per transport.
 //
@@ -97,6 +140,8 @@ type Handler func(ctx context.Context, e Event) error
 type Topic[T any] struct {
 	name    string
 	version int
+	format  Format
+	dest    string
 }
 
 // NewTopic declares a topic at version 1.
@@ -106,6 +151,19 @@ func NewTopic[T any](name string) Topic[T] { return Topic[T]{name: name, version
 // Subscribe rejects anything else, so a consumer never silently misreads a
 // payload written by a newer producer.
 func (t Topic[T]) V(version int) Topic[T] { t.version = version; return t }
+
+// Raw returns the topic sending its payload alone, without the envelope.
+//
+// For a message whose consumers already exist and read the bare body: the
+// contract stays byte for byte what it was. A raw message carries no id or
+// version of its own (the bus puts the id in the transport's message id where
+// it has one), so prefer the envelope for a new message.
+func (t Topic[T]) Raw() Topic[T] { t.format = Raw; return t }
+
+// To returns the topic publishing to destination instead of the bus's default
+// (on RabbitMQ, the exchange of that name; the in-memory bus ignores it).
+// Direct sends straight to the queue the topic names.
+func (t Topic[T]) To(destination string) Topic[T] { t.dest = destination; return t }
 
 // Name is the topic's routing name.
 func (t Topic[T]) Name() string { return t.name }
@@ -126,9 +184,16 @@ func (t Topic[T]) Publish(ctx context.Context, b Bus, payload T, opts ...Option)
 // neither will ever succeed on retry, and retrying buries real failures — but
 // neither may be discarded either, because both are business data this consumer
 // simply cannot read yet (ROADMAP P0-6).
-func (t Topic[T]) Subscribe(b Bus, group string, h func(context.Context, T) error) error {
-	return b.Subscribe(t.name, group, func(ctx context.Context, e Event) error {
-		if e.Version != t.version {
+//
+// Options attach the subscription to an existing queue and bindings; a bus
+// that cannot honour them (one that does not implement SubscriberWith)
+// returns an error rather than ignoring them.
+func (t Topic[T]) Subscribe(b Bus, group string, h func(context.Context, T) error, opts ...SubscribeOption) error {
+	return subscribe(b, Subscription{Topic: t.name, Group: group}, opts, func(ctx context.Context, e Event) error {
+		// A raw message has no version to check; an envelope does, whatever
+		// the topic's own format, so a producer that switched to the
+		// envelope is still read correctly.
+		if e.Format == Envelope && e.Version != t.version {
 			// A version this consumer does not recognise is the case the
 			// envelope documents as "must fail loudly". Quarantine IS loud:
 			// the message is preserved, the DLQ depth moves, and it can be
@@ -151,11 +216,13 @@ func (t Topic[T]) event(payload T, opts ...Option) (Event, error) {
 		return Event{}, fmt.Errorf("events: encoding %s: %w", t.name, err)
 	}
 	e := Event{
-		ID:         newID(),
-		Type:       t.name,
-		Version:    t.version,
-		OccurredAt: time.Now().UTC(),
-		Payload:    body,
+		ID:          newID(),
+		Type:        t.name,
+		Version:     t.version,
+		OccurredAt:  time.Now().UTC(),
+		Payload:     body,
+		Format:      t.format,
+		Destination: t.dest,
 	}
 	for _, o := range opts {
 		o(&e)

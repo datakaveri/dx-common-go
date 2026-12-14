@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/datakaveri/dx-common-go/platform/events/amqp"
 	"github.com/datakaveri/dx-common-go/platform/http/middleware"
 	"github.com/datakaveri/dx-common-go/platform/http/style"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 	"github.com/datakaveri/dx-common-go/platform/search"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 	"github.com/datakaveri/dx-common-go/platform/stack"
@@ -73,7 +75,7 @@ var (
 				return nil, err
 			}
 			cfg := rc.Config
-			if cfg.Exchange == "" {
+			if cfg.Exchange == "" && cfg.ExchangeName == "" {
 				cfg.Exchange = env.Service
 			}
 			bus, err := amqp.Open(cfg) //nolint:contextcheck // Open takes no context; WaitConnected below uses ctx
@@ -85,8 +87,15 @@ var (
 			waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			if err := bus.WaitConnected(waitCtx); err != nil {
-				_ = bus.Close()
-				return nil, fmt.Errorf("rabbitmq at %s: %w", hostOf(cfg.URL), err)
+				if !env.Optional {
+					_ = bus.Close()
+					return nil, fmt.Errorf("rabbitmq at %s: %w", hostOf(cfg.URL), err)
+				}
+				// Optional: keep the bus. It goes on redialling, publishes
+				// fail until it connects, and its consumers start when it
+				// does; readiness reports it without depending on it.
+				env.Logger.WarnContext(ctx, "rabbitmq not reachable yet — connecting in the background",
+					slog.String("host", hostOf(cfg.URL)), dxlog.Err(err))
 			}
 			check := func(ctx context.Context) error {
 				if !bus.Connected() {
