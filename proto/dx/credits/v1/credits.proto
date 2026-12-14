@@ -28,6 +28,13 @@ service CreditsService {
   // this returns, and a retry after a network timeout must not create a second
   // account or reset a balance. Callers may invoke it any number of times.
   rpc EnsureAccount(EnsureAccountRequest) returns (EnsureAccountResponse);
+
+  // DeleteUserRequests removes every credit request of a user, whatever its
+  // status: dx-user-go calls it when a user without an organisation deletes
+  // their own account. None found is NOT_FOUND; the caller treats any error
+  // as best effort. Served only to the workloads the ledger lists as
+  // delete-requests callers.
+  rpc DeleteUserRequests(DeleteUserRequestsRequest) returns (DeleteUserRequestsResponse);
 }
 
 message EnsureAccountRequest {
@@ -56,4 +63,15 @@ message EnsureAccountResponse {
 
   // The account's current balance, in the ledger's smallest unit.
   int64 balance = 2;
+}
+
+message DeleteUserRequestsRequest {
+  // The user whose credit requests are removed (a TARGET, as in
+  // EnsureAccountRequest; the caller is the verified workload).
+  string user_id = 1;
+}
+
+message DeleteUserRequestsResponse {
+  // How many requests were removed.
+  int32 deleted = 1;
 }
