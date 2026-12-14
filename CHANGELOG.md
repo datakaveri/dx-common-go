@@ -13,8 +13,22 @@ Roadmap Phase 4, "fill the gaps" (owner's order, 2026-12-14): the platform stops
 then gets homes for event consumers, gRPC clients, e-mail, auditing, metrics, migrations, scheduling and a TLS
 listener. Every service builds and passes its tests against this release unchanged.
 
+Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still import from the legacy tree.
+
 ### Added
 
+- **`platform/http/openapi`, the home for OpenAPI** (replaces the legacy `openapi` package, which stays until Phase
+  6). `Load`/`LoadFile` give a `*Document`; `RouterSpec{OpenAPI: doc.Mount(openapi.FromConfig(cfg.OpenAPI))}` makes
+  the router serve it at `DocsPath` (`/openapi.json`, plus the Swagger UI page with `swagger_ui_enabled`) and check
+  requests (`validate_requests`) and JSON responses (`validate_responses`) against it. A refusal goes through the
+  router's error path, so a `ProblemWriter` or response style shapes it like any other error; with neither, the
+  bytes are the legacy middleware's (`openapi/parity_test.go` compares both, with and without a service writer,
+  wording hook and response checks). `Options.Detail func(Failure) string` words the 400: a `Failure` says where
+  (parameter or body), what kind (`KindMissing`, `KindEmpty`, `KindMalformed` with the raw text, `KindInvalid` with
+  the broken `Rule`: keyword, field path, limits; `KindContentType`, `KindNotJSON` with line and column) without the
+  checking library's types, so services stop importing kin-openapi to word errors. A forbidden extra property is
+  reported as `additionalProperties` (the library calls it `properties`). `platform/http` itself does not import the
+  library: `RouterSpec.OpenAPI` is a small interface, so a service without a document does not build it in.
 - **Existing message contracts on the event bus** (owner decision 2026-12-14: wire format unchanged). `Topic.Raw()`
   publishes the payload alone, byte for byte what today's consumers read (dx-authz-go's `org.member.*` and `policy.*`
   messages); `Topic.To(destination)` publishes to another exchange, `To(events.Direct)` straight to the queue the
