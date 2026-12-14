@@ -46,6 +46,9 @@ existed only on `dev-next`. Behaviour changes for existing services are listed u
   opened) and, unlike the `DB` and `Tx` fields, stop the boot when there is no database instead of returning nil.
   Accessors may also be used in `Spec.GRPC`.
   `DX_BOOT_MODE=config-check` prints the stack and validates every enabled component's block.
+- `profile.DXAuth`, the dx identity component's handle: `Authenticator()` for the router and `Workload()`, the
+  workload verifier to give the gRPC server, so both transports check callers with one verifier.
+  `stack.AuthenticatorProvider` lets an identity handle carry its HTTP check; `App.Authenticator` accepts either.
 - `dx stack [main package]`: prints a service's stack (profile, driver per kind, who chose it, start wave) by
   running its main (`./cmd/server`, else `.`) in config-check mode; says so when the service declares no profile.
 - `platform/storage` (object storage port, memory store, `storage/s3` for S3 and MinIO, `storagetest` conformance
@@ -64,6 +67,8 @@ existed only on `dev-next`. Behaviour changes for existing services are listed u
 
 ### Changed
 
+- The dx identity driver builds its workload verifier with `workload.FromConfig`: an unset
+  `workload_verifier.enforcement` now stops the boot instead of switching verification off (ROADMAP P0-17).
 - `ratelimit`: the `dx_ratelimit_decisions_total` metric registers itself in the default registry (the one
   `/metrics` serves) when the first limiter is built. Before, the caller had to register `Collector()`, and the
   only caller (dx-gateway-go) never did, so the metric that shows a limit failing open was never exported. A

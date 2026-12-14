@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +56,10 @@ func testProfile() stack.Profile {
 				}},
 			value(stack.Search, "memory", func() any { return search.Engine(search.NewMemory()) }),
 			value(stack.API, "plain", func() any { return style.ForPlain() }),
+			// Two identity drivers: one whose handle is the check itself, one
+			// whose handle carries it (as the dx driver's does).
+			value(stack.Identity, "check", func() any { return stack.Authenticator(markCaller) }),
+			value(stack.Identity, "provider", func() any { return providerAuth{} }),
 		).
 		Enable(stack.Database, "postgres").
 		Enable(stack.API, "plain")
@@ -368,5 +373,50 @@ func TestAccessorInGRPCHookFailsTheBoot(t *testing.T) {
 	var ne *stack.NotEnabledError
 	if !errors.As(err, &ne) {
 		t.Fatalf("err = %v, want a NotEnabledError from the gRPC hook", err)
+	}
+}
+
+// markCaller is the test identity check: it tags the request it passes on.
+func markCaller(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("X-Checked", "yes")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// providerAuth is an identity handle that carries its check, like
+// profile.DXAuth.
+type providerAuth struct{}
+
+func (providerAuth) Authenticator() stack.Authenticator { return markCaller }
+
+// TestAuthenticatorFromEitherHandle: the router gets the identity check
+// whether the driver's handle is the check or carries it.
+func TestAuthenticatorFromEitherHandle(t *testing.T) {
+	for _, driver := range []string{"check", "provider"} {
+		t.Run(driver, func(t *testing.T) {
+			err := run(Spec[testConfig]{
+				Name: "svc", Profile: testProfile(),
+				Config: stackConfig(t, "stack:\n  database: off\n  identity: "+driver+"\n"),
+				Wire: func(_ context.Context, app *App[testConfig]) (http.Handler, error) {
+					auth := app.Authenticator()
+					if auth == nil {
+						t.Fatal("no authenticator")
+					}
+					r := httptest.NewRequest(http.MethodGet, "/", nil)
+					var seen string
+					auth(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+						seen = r.Header.Get("X-Checked")
+					})).ServeHTTP(nil, r)
+					if seen != "yes" {
+						t.Error("the check from the handle did not run")
+					}
+					return nil, errStopAfterWire
+				},
+			})
+			if !errors.Is(err, errStopAfterWire) {
+				t.Fatalf("run = %v", err)
+			}
+		})
 	}
 }

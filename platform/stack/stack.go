@@ -58,7 +58,9 @@ const (
 	// Search is a full-text search engine. Handle: search.Engine
 	// (platform/search).
 	Search Kind = "search"
-	// Identity verifies who is calling. Handle: Authenticator.
+	// Identity verifies who is calling. Handle: Authenticator, or an
+	// AuthenticatorProvider when the driver offers more (the dx driver also
+	// shares its workload verifier).
 	Identity Kind = "identity"
 	// API is the shape of HTTP responses and errors. Handle: *style.Style
 	// (platform/http/style).
@@ -75,6 +77,15 @@ const Off = "off"
 // caller and puts the subject on the request context, as the router's
 // AuthSpec.Authenticate expects.
 type Authenticator = func(http.Handler) http.Handler
+
+// AuthenticatorProvider is an Identity handle that carries more than the HTTP
+// check, for a driver whose identity setup other parts of the service need
+// too (the dx driver's workload verifier, which the gRPC server must share).
+// The router takes the check from Authenticator; the service reads the rest
+// with bootstrap.Use and the driver's own handle type.
+type AuthenticatorProvider interface {
+	Authenticator() Authenticator
+}
 
 // Driver is one implementation of a kind: "redis" for Cache, "minio" for
 // Storage. It is plain data plus one function, so writing a driver needs no

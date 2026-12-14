@@ -123,8 +123,14 @@ func (a *App[C]) Authenticator() func(http.Handler) http.Handler {
 		return nil
 	}
 	v, _ := a.stack.Value(stack.Identity)
-	auth, _ := v.(stack.Authenticator)
-	return auth
+	switch auth := v.(type) {
+	case stack.Authenticator:
+		return auth
+	case stack.AuthenticatorProvider:
+		return auth.Authenticator()
+	default:
+		return nil
+	}
 }
 
 // ResponseStyle is the api component's style, or nil (the DX style) when the

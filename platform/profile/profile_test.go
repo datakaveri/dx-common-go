@@ -167,3 +167,52 @@ func TestUnreachableRedisNamesTheAddress(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// startDXIdentity starts the dx profile with only its identity component.
+func startDXIdentity(t *testing.T, yaml string) (*stack.Started, error) {
+	t.Helper()
+	src := source(t, "stack:\n  database: off\n  api: off\n"+yaml)
+	plan, err := stack.Resolve(profile.DX(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stack.Start(context.Background(), plan, src, slog.New(slog.DiscardHandler), "svc")
+}
+
+// TestDXIdentityNeedsEnforcementStated: an unset workload_verifier
+// enforcement stops the start, as it does for a service that builds its
+// verifier itself; it must never mean "verification off" (ROADMAP P0-17).
+func TestDXIdentityNeedsEnforcementStated(t *testing.T) {
+	_, err := startDXIdentity(t, "")
+	if err == nil || !strings.Contains(err.Error(), "workload_verifier") || !strings.Contains(err.Error(), "enforcement") {
+		t.Fatalf("err = %v, want the unset enforcement named", err)
+	}
+}
+
+// TestDXIdentityHandle: the handle gives the router its check and the
+// service its verifier (nil when enforcement is off).
+func TestDXIdentityHandle(t *testing.T) {
+	s, err := startDXIdentity(t, "workload_verifier:\n  enforcement: \"off\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop(context.Background(), slog.New(slog.DiscardHandler))
+	v, _ := s.Value(stack.Identity)
+	auth, ok := v.(*profile.DXAuth)
+	if !ok {
+		t.Fatalf("identity handle is %T, want *profile.DXAuth", v)
+	}
+	if auth.Authenticator() == nil {
+		t.Error("no HTTP check")
+	}
+	if auth.Workload() != nil {
+		t.Error("a verifier with enforcement off")
+	}
+	if _, ok := v.(stack.AuthenticatorProvider); !ok {
+		t.Error("the handle does not offer the router its check")
+	}
+	var none *profile.DXAuth // optional identity that failed to start
+	if none.Authenticator() != nil || none.Workload() != nil {
+		t.Error("nil handle methods returned values")
+	}
+}
