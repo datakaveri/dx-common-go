@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// SchemaVersion is the version of Event. A message without a schemaVersion is
+// SchemaVersion is the version of Message. A message without a schemaVersion is
 // the controlplane's legacy Request.
 const SchemaVersion = 2
 
@@ -43,14 +43,14 @@ type Entity struct {
 	ID   string `json:"id"`
 }
 
-// Event is the platform's email notification message (schemaVersion 2).
+// Message is the platform's e-mail notification message (schemaVersion 2).
 //
 // It says what happened, for whom, and with what values — never how the mail
 // reads or where it goes: the subject, salutation, body and footer come from
 // dx-notification-go's catalogue, and addresses and names from Keycloak (users)
 // or its config (roles). So it carries no email address, no name, no subject
 // and no HTML.
-type Event struct {
+type Message struct {
 	SchemaVersion int `json:"schemaVersion"`
 	// EventID is unique per message (a UUID). The consumer uses it to drop
 	// redeliveries; Sender fills it when empty.
@@ -84,7 +84,7 @@ type Event struct {
 
 // Validate checks the event as the notification service will. A publisher
 // gets the error at publish time instead of a silently dropped email.
-func (e Event) Validate() error {
+func (e Message) Validate() error {
 	var errs []error
 	if e.SchemaVersion != SchemaVersion {
 		errs = append(errs, fmt.Errorf("schemaVersion must be %d", SchemaVersion))
