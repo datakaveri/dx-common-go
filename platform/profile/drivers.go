@@ -194,6 +194,10 @@ var (
 	// projected by the gateway (accepted only from a verified workload), with
 	// a bearer-token fallback. Blocks `auth:` (trust_subject_headers),
 	// `jwt:` and `workload_verifier:`, the keys DX services already use.
+	//
+	// Its handle is a *DXAuth: the router takes the HTTP check from it, and
+	// the service hands DXAuth.Workload to its gRPC server, so both
+	// transports check calling services with the one verifier.
 	DXIdentity = stack.Driver{
 		Kind: stack.Identity, Name: "dx", Summary: "DX gateway headers + workload identity + Keycloak JWT",
 		Section:  "auth",
@@ -212,18 +216,17 @@ var (
 			if err := env.Section("workload_verifier", &wcfg); err != nil {
 				return nil, err
 			}
-			var verifier *workload.Verifier
-			if wcfg.Enforcement != workload.Off && wcfg.Enforcement != "" {
-				v, err := workload.NewVerifier(wcfg)
-				if err != nil {
-					return nil, err
-				}
-				verifier = v
+			// FromConfig, not NewVerifier: an unset enforcement must stop the
+			// boot rather than switch verification off (ROADMAP P0-17), as it
+			// does for a service that builds its verifier itself.
+			verifier, err := workload.FromConfig(wcfg)
+			if err != nil {
+				return nil, fmt.Errorf("workload_verifier: %w", err)
 			}
 			auth := middleware.Resolve(middleware.AuthConfig{
 				TrustSubjectHeaders: cfg.TrustSubjectHeaders, JWT: jwt, Workload: verifier,
 			})
-			u := &stack.Unit{Value: stack.Authenticator(auth)}
+			u := &stack.Unit{Value: &DXAuth{authenticate: auth, verifier: verifier}}
 			if verifier != nil {
 				u.Close = func(context.Context) error { return verifier.Close() }
 			}
@@ -340,6 +343,35 @@ func oidcDriver(name, summary string) stack.Driver {
 
 type dxAuthConfig struct {
 	TrustSubjectHeaders bool `mapstructure:"trust_subject_headers"`
+}
+
+// DXAuth is the dx identity component's handle. Read it with
+//
+//	auth := bootstrap.Use[*profile.DXAuth](app, stack.Identity)
+//
+// It is nil only when identity is optional and failed to start; its methods
+// are safe on nil.
+type DXAuth struct {
+	authenticate stack.Authenticator
+	verifier     *workload.Verifier
+}
+
+// Authenticator is the HTTP check the router puts on its routes.
+func (a *DXAuth) Authenticator() stack.Authenticator {
+	if a == nil {
+		return nil
+	}
+	return a.authenticate
+}
+
+// Workload is the verifier of calling services, or nil when
+// workload_verifier.enforcement is off. Give it to the gRPC server
+// (grpcserver.Options{Workload: …}) so gRPC checks callers as HTTP does.
+func (a *DXAuth) Workload() *workload.Verifier {
+	if a == nil {
+		return nil
+	}
+	return a.verifier
 }
 
 func apiDriver(f style.Format, summary string) stack.Driver {
