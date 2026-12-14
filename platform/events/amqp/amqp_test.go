@@ -119,7 +119,7 @@ func TestDispatchPassesEventThrough(t *testing.T) {
 	var got events.Event
 	h := func(_ context.Context, e events.Event) error { got = e; return nil }
 
-	want := events.Event{ID: "e-42", Type: "policy.create", Version: 1}
+	want := events.Event{ID: "e-42", Type: "policy.create", Version: 1, Payload: json.RawMessage(`{}`)}
 	b.dispatch("policy.create", "authz", h)(context.Background(), delivery(t, want))
 
 	if got.ID != want.ID || got.Type != want.Type || got.Version != want.Version {

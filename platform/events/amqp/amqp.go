@@ -21,6 +21,13 @@
 // state this package exists to end. Consumers accept both shapes during the
 // transition; see dx-authz-go's decoder.
 //
+// The exception is an existing contract: a raw topic (events.Topic.Raw)
+// publishes its payload alone, byte for byte what its consumers read today.
+// On the consuming side a message is an envelope when it is a JSON object
+// with a non-empty "type" and a "payload" — the same structural rule
+// dx-authz-go applies — and raw otherwise; a body that is not JSON at all is
+// quarantined.
+//
 // # Delivery guarantees
 //
 // Publishing is confirmed (see Open). Consuming is at-least-once with a
@@ -61,6 +68,10 @@ const (
 type Config struct {
 	URL      string `mapstructure:"url"`
 	Exchange string `mapstructure:"exchange"`
+	// ExchangeName is another name for Exchange, the key several services'
+	// configs already use (rabbitmq.exchange_name). Exchange wins when both
+	// are set.
+	ExchangeName string `mapstructure:"exchange_name"`
 	// ExchangeType defaults to "topic". Topic is what allows a consumer to
 	// bind a pattern ("policy.*") rather than enumerate every routing key.
 	ExchangeType string `mapstructure:"exchange_type"`
@@ -101,6 +112,9 @@ type Bus struct {
 // socket". That is transitional reuse of a legacy package, and the only reason
 // this file does not own its own publisher.
 func Open(cfg Config) (*Bus, error) {
+	if cfg.Exchange == "" {
+		cfg.Exchange = cfg.ExchangeName
+	}
 	if cfg.ExchangeType == "" {
 		cfg.ExchangeType = "topic"
 	}
@@ -144,16 +158,30 @@ func (b *Bus) WithLogger(l *zap.Logger) *Bus {
 	return b
 }
 
-// Publish sends the envelope with the topic as the routing key.
+// Publish sends the envelope with the topic as the routing key, to the
+// event's Destination exchange when it names one and the bus's otherwise. A
+// Raw event sends its Payload alone.
 //
 // MessageID carries Event.ID so the broker's own tooling — and any consumer
 // reading headers rather than the body — can deduplicate without parsing.
+// For a raw event it is the only place the id travels.
 func (b *Bus) Publish(ctx context.Context, topic string, e events.Event) error {
-	body, err := json.Marshal(e)
-	if err != nil {
-		return fmt.Errorf("amqp: encoding %s: %w", topic, err)
+	body := []byte(e.Payload)
+	if e.Format != events.Raw {
+		var err error
+		if body, err = json.Marshal(e); err != nil {
+			return fmt.Errorf("amqp: encoding %s: %w", topic, err)
+		}
 	}
-	return b.pub.Publish(ctx, b.exchange, topic, body, dxmq.PublishOptions{MessageID: e.ID})
+	exchange := b.exchange
+	switch e.Destination {
+	case "":
+	case events.Direct:
+		exchange = "" // the default exchange routes by queue name
+	default:
+		exchange = e.Destination
+	}
+	return b.pub.Publish(ctx, exchange, topic, body, dxmq.PublishOptions{MessageID: e.ID})
 }
 
 // Subscribe binds a durable queue for the group and consumes it.
@@ -183,6 +211,19 @@ func (b *Bus) Publish(ctx context.Context, topic string, e events.Event) error {
 // MaxAttempts lands in "<group>.<topic>.dlq" via AMQP's native dead-lettering
 // and can be inspected and replayed.
 func (b *Bus) Subscribe(topic, group string, h events.Handler) error {
+	return b.SubscribeWith(events.Subscription{Topic: topic, Group: group}, h)
+}
+
+// SubscribeWith is Subscribe with the subscription's options: a named queue
+// (an existing one keeps the messages already in it), several binding
+// patterns, and a source exchange other than the bus's.
+//
+// The topology is declared the way Subscribe declares it — a durable queue
+// with a dead-letter queue "<queue>.dlq", bound to the exchange once per
+// pattern. Declaring an existing queue with different arguments fails with
+// the broker's PRECONDITION_FAILED, which the runner logs and retries: check
+// an existing queue's arguments before pointing a subscription at it.
+func (b *Bus) SubscribeWith(sub events.Subscription, h events.Handler) error {
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
@@ -190,7 +231,13 @@ func (b *Bus) Subscribe(topic, group string, h events.Handler) error {
 	}
 	b.mu.Unlock()
 
-	queue := queueName(topic, group)
+	topic, group := sub.Topic, sub.Group
+	queue := sub.QueueName()
+	exchange := b.exchange
+	if sub.Source != "" {
+		exchange = sub.Source
+	}
+	patterns := sub.Patterns()
 	runner := dxmq.NewConsumerRunner(dxmq.ConsumerConfig{
 		URL:           b.cfg.URL,
 		Queue:         queue,
@@ -201,8 +248,15 @@ func (b *Bus) Subscribe(topic, group string, h events.Handler) error {
 		// Setup runs on every (re)connect, so the topology is re-declared
 		// after a broker restart that lost it. Declaration is idempotent.
 		Setup: func(ch *amqp091.Channel) error {
-			_, err := dxmq.DeclareQueueWithDLQ(ch, b.exchange, b.cfg.ExchangeType, queue, topic, true)
-			return err
+			if _, err := dxmq.DeclareQueueWithDLQ(ch, exchange, b.cfg.ExchangeType, queue, patterns[0], true); err != nil {
+				return err
+			}
+			for _, p := range patterns[1:] {
+				if err := ch.QueueBind(queue, p, exchange, false, nil); err != nil {
+					return fmt.Errorf("bind %s to %s with %q: %w", queue, exchange, p, err)
+				}
+			}
+			return nil
 		},
 	})
 
@@ -266,14 +320,16 @@ func (b *Bus) WaitConnected(ctx context.Context) error {
 // One definition, because DLQName derives from it: an operator tool that
 // computed the queue name differently from Subscribe would inspect a queue that
 // does not exist and report an empty quarantine.
-func queueName(topic, group string) string { return group + "." + topic }
+func queueName(topic, group string) string {
+	return events.Subscription{Topic: topic, Group: group}.QueueName()
+}
 
 // dispatch adapts an events.Handler to the runner's Outcome vocabulary.
 func (b *Bus) dispatch(topic, group string, h events.Handler) dxmq.Handler {
 	return func(ctx context.Context, d dxmq.Delivery) dxmq.Outcome {
 		ctx = dxlog.With(ctx, slog.String("topic", topic), slog.String("group", group))
-		var e events.Event
-		if err := json.Unmarshal(d.Body, &e); err != nil {
+		e, err := decode(d)
+		if err != nil {
 			// Unparseable: DEAD-LETTER, do not acknowledge. The previous
 			// comment here reasoned that "there is no structured payload to
 			// inspect on replay" — but the raw BODY is exactly what is worth
@@ -312,6 +368,22 @@ func (b *Bus) dispatch(topic, group string, h events.Handler) dxmq.Handler {
 			return dxmq.Requeue
 		}
 	}
+}
+
+// decode reads a delivery as an envelope or, when it is not one, as a raw
+// message. Structural, like dx-authz-go's decoder: an envelope is a JSON
+// object with a non-empty "type" and a "payload"; a producer's flat message
+// has neither. A body that is not JSON at all is an error.
+func decode(d dxmq.Delivery) (events.Event, error) {
+	if !json.Valid(d.Body) {
+		return events.Event{}, errors.New("body is not JSON")
+	}
+	var e events.Event
+	if err := json.Unmarshal(d.Body, &e); err == nil && e.Type != "" && len(e.Payload) > 0 {
+		return e, nil
+	}
+	return events.Event{ID: d.MessageId, Type: d.RoutingKey, Format: events.Raw,
+		OccurredAt: d.Timestamp, Payload: d.Body}, nil
 }
 
 // isDrop reports whether the handler asked for the message to be discarded.

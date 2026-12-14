@@ -77,13 +77,23 @@ func NewOutbox(db dxsql.DB, table string, opts ...OutboxOption) *Outbox {
 	return o
 }
 
+// stored is an outbox row's JSON: the envelope plus how to send it. Format and
+// Destination are not part of the envelope (json:"-"), so they are kept beside
+// it; a row written before they existed decodes as an envelope to the default
+// destination, which is what it was.
+type stored struct {
+	Event
+	Format      Format `json:"format,omitempty"`
+	Destination string `json:"destination,omitempty"`
+}
+
 // Write records an event for later publication.
 //
 // It uses the transaction on ctx when there is one, which is the entire point:
 // call it inside sql.Manager.Do alongside the domain write and the two commit
 // together or not at all.
 func (o *Outbox) Write(ctx context.Context, e Event) error {
-	body, err := json.Marshal(e)
+	body, err := json.Marshal(stored{Event: e, Format: e.Format, Destination: e.Destination})
 	if err != nil {
 		return fmt.Errorf("outbox: encoding event: %w", err)
 	}
@@ -163,7 +173,8 @@ func (o *Outbox) claim(ctx context.Context, limit int) ([]pending, error) {
 		if err := rows.Scan(&p.id, &p.topic, &body); err != nil {
 			return nil, fmt.Errorf("outbox: scan: %w", err)
 		}
-		if err := json.Unmarshal(body, &p.event); err != nil {
+		var st stored
+		if err := json.Unmarshal(body, &st); err != nil {
 			// A row that will never decode must not be claimed forever. It is
 			// marked sent and reported, not retried — the alternative is a
 			// dispatcher that stalls on one bad row and delivers nothing.
@@ -172,6 +183,8 @@ func (o *Outbox) claim(ctx context.Context, limit int) ([]pending, error) {
 			}
 			continue
 		}
+		p.event = st.Event
+		p.event.Format, p.event.Destination = st.Format, st.Destination
 		out = append(out, p)
 	}
 	return out, rows.Err()

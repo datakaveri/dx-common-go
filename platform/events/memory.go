@@ -35,33 +35,43 @@ func newID() string {
 // delivery, and it says so rather than pretending.
 type Memory struct {
 	mu   sync.RWMutex
-	subs map[string][]subscription
+	subs []subscription
 }
 
 type subscription struct {
-	group string
-	h     Handler
+	queue    string
+	patterns []string
+	h        Handler
 }
 
 // NewMemory builds an in-process bus.
-func NewMemory() *Memory { return &Memory{subs: make(map[string][]subscription)} }
+func NewMemory() *Memory { return &Memory{} }
 
-// Publish delivers to every group subscribed to the topic.
+// Publish delivers to every queue bound to the topic.
 //
-// One handler per group, mirroring the real semantics: members of a group
-// share work, distinct groups each see the message. With one handler per group
-// registered — the normal case in a test — that is one delivery each.
+// One handler per queue, mirroring the real semantics: members of a group
+// share one queue and therefore the work, distinct groups each have their own
+// queue and see the message. With one handler per group registered — the
+// normal case in a test — that is one delivery each.
+//
+// A Raw event is delivered as a broker would deliver it: Payload alone, Type
+// set to the topic, no version. Destinations and sources are ignored: there
+// is one bus.
 func (m *Memory) Publish(ctx context.Context, topic string, e Event) error {
 	m.mu.RLock()
-	subs := append([]subscription(nil), m.subs[topic]...)
+	subs := append([]subscription(nil), m.subs...)
 	m.mu.RUnlock()
 
+	if e.Format == Raw {
+		e = Event{ID: e.ID, Type: topic, Format: Raw, Payload: e.Payload}
+	}
+	e.Destination = ""
 	seen := make(map[string]bool, len(subs))
 	for _, s := range subs {
-		if seen[s.group] {
-			continue // group members share the work; deliver once per group
+		if seen[s.queue] || !s.matches(topic) {
+			continue // queue members share the work; deliver once per queue
 		}
-		seen[s.group] = true
+		seen[s.queue] = true
 		if err := s.h(ctx, e); err != nil {
 			// Surfaced, not swallowed: a test asserting a handler failed must
 			// be able to see it. A real transport would retry or DLQ instead.
@@ -71,18 +81,34 @@ func (m *Memory) Publish(ctx context.Context, topic string, e Event) error {
 	return nil
 }
 
+func (s subscription) matches(topic string) bool {
+	for _, p := range s.patterns {
+		if Matches(p, topic) {
+			return true
+		}
+	}
+	return false
+}
+
 // Subscribe registers a handler for a topic and group.
 func (m *Memory) Subscribe(topic, group string, h Handler) error {
+	return m.SubscribeWith(Subscription{Topic: topic, Group: group}, h)
+}
+
+// SubscribeWith registers a handler for a subscription with options: its
+// queue decides which handlers share the work, its bindings which topics
+// reach it (with the topic-exchange wildcard rules).
+func (m *Memory) SubscribeWith(s Subscription, h Handler) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.subs[topic] = append(m.subs[topic], subscription{group: group, h: h})
+	m.subs = append(m.subs, subscription{queue: s.QueueName(), patterns: s.Patterns(), h: h})
 	return nil
 }
 
 // Close drops every subscription.
 func (m *Memory) Close() error {
 	m.mu.Lock()
-	m.subs = make(map[string][]subscription)
+	m.subs = nil
 	m.mu.Unlock()
 	return nil
 }
