@@ -80,6 +80,11 @@ func Resolve(p Profile, src Source) (*Plan, error) {
 		}
 		d, ok := p.drivers[k][ch.driver]
 		if !ok {
+			if how, known := p.suggestion(k, ch.driver); known {
+				errs = append(errs, fmt.Errorf("stack.%s: %q is a %s driver this service does not link in; %s",
+					k, ch.driver, k, how))
+				continue
+			}
 			errs = append(errs, fmt.Errorf("stack.%s: %q is not a %s driver in profile %q; choose one of: %s, or off",
 				k, ch.driver, k, p.name, strings.Join(p.DriverNames(k), ", ")))
 			continue
@@ -239,6 +244,9 @@ func (p *Plan) String() string {
 			if p.Components[i].Kind == k {
 				comp = &p.Components[i]
 			}
+		}
+		for _, s := range p.Profile.suggestedNames(k) {
+			others = append(others, s+" (opt-in)")
 		}
 		if comp == nil {
 			fmt.Fprintf(tw, "%s\toff\t\t\t%s\n", k, strings.Join(others, ", "))

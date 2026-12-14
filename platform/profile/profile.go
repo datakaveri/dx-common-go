@@ -6,7 +6,7 @@
 //
 //	bootstrap.Run(bootstrap.Spec[Config]{
 //		Name:    "orders",
-//		Profile: profile.Plain(),
+//		Profile: profile.Plain().With(redisdriver.Redis, s3driver.MinIO),
 //		Wire:    wire,
 //	})
 //
@@ -23,34 +23,59 @@
 //     errors, and DX caller resolution (gateway headers, workload identity,
 //     Keycloak tokens).
 //
-// Both offer the same infrastructure drivers: postgres; redis or memory for
-// the cache; rabbitmq or memory for events; minio, s3 or memory for storage;
-// elasticsearch or memory for search.
+// Both link the same infrastructure drivers: postgres; memory for the cache;
+// rabbitmq or memory for events; memory for storage and for search.
+//
+// The drivers whose libraries are large are opt-in, each in its own package:
+// redisdriver.Redis (about 5 MB of binary), s3driver.MinIO and s3driver.S3
+// (about 10 MB), elasticdriver.Elasticsearch (about 17 MB). A service adds the
+// ones it uses with With, and only those are linked. Both profiles still name
+// them, so `dx stack` lists them as "(opt-in)" and a config.yaml that turns
+// one on without the import stops the boot with what to import.
 //
 // A project's own profile starts from one of these:
 //
 //	func P3DX() stack.Profile {
 //		return profile.Plain().Named("p3dx").
 //			Describe("P3DX governance services").
+//			With(s3driver.MinIO).
 //			Enable(stack.API, "envelope").
 //			Enable(stack.Identity, "keycloak").
 //			Enable(stack.Storage, "minio")
 //	}
 //
-// Importing this package links every built-in driver into the binary. That is
-// the price of switching drivers by configuration alone; a profile built from
-// the exported drivers it needs links only those.
+// Importing this package links the light drivers above; switching between
+// them needs config.yaml alone.
 package profile
 
-import "github.com/datakaveri/dx-common-go/platform/stack"
+import (
+	"fmt"
+
+	"github.com/datakaveri/dx-common-go/platform/stack"
+)
 
 // infrastructure is what both built-in profiles offer.
 var infrastructure = []stack.Driver{
 	Postgres,
-	Redis, MemoryCache,
+	MemoryCache,
 	RabbitMQ, MemoryEvents,
-	MinIO, S3, MemoryStorage,
-	Elasticsearch, MemorySearch,
+	MemoryStorage,
+	MemorySearch,
+}
+
+// optIn names the drivers kept in their own packages, so the profile can say
+// how to add one when config.yaml asks for it.
+func optIn(p stack.Profile) stack.Profile {
+	return p.
+		Suggest(stack.Cache, "redis", howToAdd("redisdriver", "Redis")).
+		Suggest(stack.Storage, "minio", howToAdd("s3driver", "MinIO")).
+		Suggest(stack.Storage, "s3", howToAdd("s3driver", "S3")).
+		Suggest(stack.Search, "elasticsearch", howToAdd("elasticdriver", "Elasticsearch"))
+}
+
+func howToAdd(pkg, driver string) string {
+	return fmt.Sprintf("import \"github.com/datakaveri/dx-common-go/platform/profile/%s\" "+
+		"and add it to the profile in main, for example profile.DX().With(%s.%s)", pkg, pkg, driver)
 }
 
 // Plain is a plain JSON API on PostgreSQL.
@@ -58,7 +83,7 @@ var infrastructure = []stack.Driver{
 // On by default: database (postgres), api (plain). Everything else is off
 // until config.yaml turns it on.
 func Plain() stack.Profile {
-	return stack.NewProfile("plain", "plain JSON API on PostgreSQL").
+	return optIn(stack.NewProfile("plain", "plain JSON API on PostgreSQL")).
 		With(infrastructure...).
 		With(OIDC, Keycloak).
 		With(PlainAPI, EnvelopeAPI).
@@ -75,7 +100,7 @@ func Plain() stack.Profile {
 // decision the same day): forgetting the line fails at start-up, asking for
 // postgres.dsn, rather than silently running without it.
 func DX() stack.Profile {
-	return stack.NewProfile("dx", "DX platform conventions").
+	return optIn(stack.NewProfile("dx", "DX platform conventions")).
 		With(infrastructure...).
 		With(DXIdentity, OIDC, Keycloak).
 		With(DXAPI, PlainAPI, EnvelopeAPI).

@@ -33,12 +33,19 @@ existed only on `dev-next`. Behaviour changes for existing services are listed u
   caller no longer imports the OpenAPI parser library to build the argument. A document that does not parse is
   `ErrInvalid`.
 - `platform/stack`: component kinds (database, cache, events, storage, search, identity, api), `Driver` (plain data
-  plus one `Open` function), `Profile` (a value: `Named`, `With`, `Enable`, `Disable`, `Optional`), `Resolve`
-  (profile defaults + the `stack:` block, every mistake reported with the choices that would work), `Start`
+  plus one `Open` function), `Profile` (a value: `Named`, `With`, `Enable`, `Disable`, `Optional`, `Suggest`),
+  `Resolve` (profile defaults + the `stack:` block, every mistake reported with the choices that would work), `Start`
   (dependency waves, parallel within a wave, rollback on a required failure, nil handle for a failed optional one).
 - `platform/profile`: the built-in profiles `Plain()` (PostgreSQL + plain JSON) and `DX()` (DX envelope, DX caller
-  resolution), and the drivers they offer: postgres; redis, memory; rabbitmq, memory; minio, s3, memory;
-  elasticsearch, memory; oidc, keycloak, dx; api dx, plain, envelope.
+  resolution), and the drivers they link: postgres; memory cache; rabbitmq, memory events; memory storage; memory
+  search; oidc, keycloak, dx; api dx, plain, envelope.
+- Opt-in drivers, each in its own package so only a service that adds one links its library:
+  `profile/redisdriver.Redis` (about 5 MB of binary), `profile/s3driver.MinIO` and `.S3` (about 10 MB),
+  `profile/elasticdriver.Elasticsearch` (about 17 MB). A service adds them in main:
+  `profile.DX().With(s3driver.MinIO)`. Linking all of them from `platform/profile` made every service on a profile
+  about 33 MB larger (dx-user-go: 55 → 89 MB); the built-in profiles name them with `Profile.Suggest`, so `dx stack`
+  lists them as `(opt-in)` and a `config.yaml` turning one on without the import stops the boot with the package to
+  import. A test keeps `platform/profile` free of the Redis, AWS and Elasticsearch libraries.
 - `bootstrap.Spec.Profile`; `App.Database()`, `Transactions()`, `Cache()`, `Events()`, `Storage()`, `Search()`,
   `bootstrap.Use[T]` (custom kinds), `App.Stack()`; `App.HealthChecks()`, `Authenticator()`, `ResponseStyle()` for
   `httpx.RouterSpec{App: app}`. Asking for a kind that is off stops the boot with the `config.yaml` lines that would

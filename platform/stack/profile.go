@@ -13,6 +13,7 @@ import (
 //
 //	p3dx := profile.Plain().
 //		Named("p3dx").
+//		With(s3driver.MinIO).
 //		Enable(stack.Storage, "minio").
 //		Enable(stack.Identity, "oidc").
 //		With(myDriver)
@@ -21,6 +22,9 @@ type Profile struct {
 	summary string
 	drivers map[Kind]map[string]Driver
 	enabled map[Kind]choice
+	// suggested holds drivers the profile knows of but does not link in,
+	// with how to add one (see Suggest).
+	suggested map[Kind]map[string]string
 }
 
 type choice struct {
@@ -76,6 +80,7 @@ func (p Profile) With(drivers ...Driver) Profile {
 			c.drivers[d.Kind] = map[string]Driver{}
 		}
 		c.drivers[d.Kind][d.Name] = d
+		delete(c.suggested[d.Kind], d.Name)
 	}
 	return c
 }
@@ -83,6 +88,11 @@ func (p Profile) With(drivers ...Driver) Profile {
 // Enable returns a copy that runs kind with the named driver by default.
 // The driver must be one the profile offers.
 func (p Profile) Enable(k Kind, driver string) Profile {
+	if how, ok := p.suggested[k][driver]; ok {
+		if _, linked := p.drivers[k][driver]; !linked {
+			panic(fmt.Sprintf("stack: profile %q does not link the %s driver %q: %s", p.name, k, driver, how))
+		}
+	}
 	if _, ok := p.drivers[k][driver]; !ok {
 		panic(fmt.Sprintf("stack: profile %q has no %s driver %q (have %v)", p.name, k, driver, p.DriverNames(k)))
 	}
@@ -122,24 +132,63 @@ func (p Profile) Driver(k Kind, name string) (Driver, bool) {
 	return d, ok
 }
 
-// KindsOffered lists every kind the profile has drivers for: the built-in
-// kinds first, in their usual order, then any custom kinds, sorted.
+// KindsOffered lists every kind the profile has drivers for, linked or
+// suggested: the built-in kinds first, in their usual order, then any custom
+// kinds, sorted.
 func (p Profile) KindsOffered() []Kind {
 	var out []Kind
 	for _, k := range Kinds {
-		if len(p.drivers[k]) > 0 {
+		if len(p.drivers[k]) > 0 || len(p.suggested[k]) > 0 {
 			out = append(out, k)
 		}
 	}
 	var custom []Kind
-	for k := range p.drivers {
-		if !slices.Contains(Kinds, k) {
-			custom = append(custom, k)
+	for _, m := range []map[Kind]bool{keysOf(p.drivers), keysOf(p.suggested)} {
+		for k := range m {
+			if !slices.Contains(Kinds, k) && !slices.Contains(custom, k) {
+				custom = append(custom, k)
+			}
 		}
 	}
 	slices.Sort(custom)
 	return append(out, custom...)
 }
+
+// Suggest returns a copy that names a driver the profile does not link in,
+// and how to add it. A driver whose library is large lives in its own
+// package, so only the services that import it pay for it; the profile still
+// mentions it, so `dx stack` lists it and a config.yaml that asks for it gets
+// a boot error saying what to import instead of "not a driver".
+//
+// With of a driver with that kind and name removes the suggestion.
+func (p Profile) Suggest(k Kind, driver, how string) Profile {
+	c := p.clone()
+	if _, linked := c.drivers[k][driver]; linked {
+		return c
+	}
+	if c.suggested[k] == nil {
+		c.suggested[k] = map[string]string{}
+	}
+	c.suggested[k][driver] = how
+	return c
+}
+
+// suggestion is how to add a driver the profile suggests, if it does.
+func (p Profile) suggestion(k Kind, driver string) (string, bool) {
+	how, ok := p.suggested[k][driver]
+	return how, ok
+}
+
+func keysOf[V any](m map[Kind]V) map[Kind]bool {
+	out := make(map[Kind]bool, len(m))
+	for k := range m {
+		out[k] = true
+	}
+	return out
+}
+
+// suggestedNames lists the drivers suggested for kind, sorted.
+func (p Profile) suggestedNames(k Kind) []string { return sortedKeys(p.suggested[k]) }
 
 func (p Profile) clone() Profile {
 	c := Profile{name: p.name, summary: p.summary,
@@ -150,6 +199,10 @@ func (p Profile) clone() Profile {
 	}
 	for k, m := range p.drivers {
 		c.drivers[k] = maps.Clone(m)
+	}
+	c.suggested = make(map[Kind]map[string]string, len(p.suggested))
+	for k, m := range p.suggested {
+		c.suggested[k] = maps.Clone(m)
 	}
 	return c
 }
