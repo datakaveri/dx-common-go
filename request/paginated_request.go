@@ -356,12 +356,14 @@ func rawQueryParam(rawQuery, key string) string {
 	return ""
 }
 
+// parseIntOrDefault is Java's Integer.parseInt with a default: a value that is
+// not a 32-bit integer (empty, not a number, beyond 2147483647) is def.
 func parseIntOrDefault(s string, def int) int {
 	if s == "" {
 		return def
 	}
-	if v, err := strconv.Atoi(s); err == nil {
-		return v
+	if v, err := strconv.ParseInt(s, 10, 32); err == nil {
+		return int(v)
 	}
 	return def
 }

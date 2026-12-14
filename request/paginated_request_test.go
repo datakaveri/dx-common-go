@@ -175,3 +175,19 @@ func TestConditions_RendersFiltersAndFuzzy(t *testing.T) {
 		t.Fatalf("expected rendered WHERE, got %q args=%v", where, args)
 	}
 }
+
+// page and size are Java ints: a value Integer.parseInt refuses (beyond
+// 2147483647) falls back to the default, as PaginationRequestBuilder does.
+func TestBuild_PageBeyondJavaIntIsDefault(t *testing.T) {
+	for q, want := range map[string][2]int{
+		"page=99999999999&size=5": {1, 5},
+		"page=2147483648":         {1, 10},
+		"page=2147483647&size=1":  {2147483647, 1},
+		"page=%2B3":               {3, 10},
+	} {
+		pr, err := req(q).Build()
+		if err != nil || pr.Page != want[0] || pr.Size != want[1] {
+			t.Errorf("%s: page=%d size=%d err=%v, want %v", q, pr.Page, pr.Size, err, want)
+		}
+	}
+}
