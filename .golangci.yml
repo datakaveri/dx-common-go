@@ -155,9 +155,6 @@ linters:
             - "!**/platform/grpc/server/server.go"
             - "!**/platform/http/requestlog_test.go"
             - "!**/platform/http/router.go"
-            - "!**/scheduler/runner.go"
-            - "!**/scheduler/runner_log_test.go"
-            - "!**/scheduler/runner_test.go"
           deny:
             - pkg: go.uber.org/zap
               desc: "log through log/slog; the logger is App.Logger, or slog.Default where none is passed. See platform/observability/log and ADR-0001."

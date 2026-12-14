@@ -57,6 +57,22 @@ listener. Every service builds and passes its tests against this release unchang
   `amqp.Config.SkipDeclare` (`skip_declare`): leave an exchange another system owns undeclared.
   `amqp.Bus.CheckExchange`.
 
+- **`platform/schedule`**, the home for periodic jobs (the legacy `scheduler`, moved): `New(*slog.Logger)`,
+  `Register(Job, ...JobOption)`, `Kick`, `Start`; panic recovery, metrics (same names: `scheduler_runs_total`, …),
+  a span per run, jittered first tick. `WithSingleton(locker)` takes any `Locker` — `App.Transactions()` gives a
+  PostgreSQL advisory lock with the same key as before, so old and new replicas exclude each other during a rolling
+  deploy. `scheduler` forwards (aliases; `New` still takes either logger, `WithSingleton` still a `*pgxpool.Pool`).
+- **`platform/observability/metrics`**: `Handler()` for `/metrics`, and `NewCounter` / `NewGauge` / `NewHistogram`
+  with label values, so a service records its own metrics without importing Prometheus. Creating the same metric
+  twice returns the existing one. `metrics.Handler` (legacy) serves the same registry.
+- **HTTPS and mutual TLS in bootstrap** (`server.tls`: `cert_file`, `key_file`, `client_ca_file`, `min_version`):
+  the HTTP listener serves TLS when a certificate is set, re-reads a rotated certificate without a restart (a bad
+  re-read keeps the last good one), and with `client_ca_file` requires a client certificate signed by those CAs.
+  `Spec.TLS` adjusts the TLS configuration for what config cannot say (a trust store that changes at run time).
+  Misconfiguration stops the boot with the file named. The `listening` log line says `tls=true|false`.
+- `platform/security/mtls` and `platform/security/trust`: the legacy `mtls` and `trust` packages, moved; the old
+  paths forward.
+
 ### Changed
 
 - **No `platform/` package imports a legacy package any more, directly or indirectly** (Phase 4 exit criterion).

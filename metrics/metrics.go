@@ -7,12 +7,14 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	pmetrics "github.com/datakaveri/dx-common-go/platform/observability/metrics"
 )
 
 // Handler returns an http.Handler that serves metrics in Prometheus
 // exposition format. Includes default process and Go runtime collectors.
 func Handler() http.Handler {
-	return promhttp.Handler()
+	return pmetrics.Handler()
 }
 
 // HandlerFor returns an http.Handler serving from a custom registry.

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/mtls"
+	"github.com/datakaveri/dx-common-go/platform/security/mtls"
 )
 
 // ROADMAP P0-15 / review finding H-14 (gosec G123): peer identity is verified on

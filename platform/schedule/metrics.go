@@ -1,4 +1,4 @@
-package scheduler
+package schedule
 
 import "github.com/prometheus/client_golang/prometheus"
 

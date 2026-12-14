@@ -1,13 +1,21 @@
-// Package scheduler standardizes in-process periodic work: a Job registered
-// with a Runner gets panic recovery, Prometheus metrics, jittered first
-// tick, and (opt-in via WithSingleton) a non-blocking Postgres advisory lock
-// so only one replica actually runs a given tick.
+// Package schedule runs in-process periodic work: a Job registered with a
+// Runner gets panic recovery, Prometheus metrics, a tracing span per run, a
+// jittered first tick, and (opt-in via WithSingleton) a non-blocking
+// PostgreSQL advisory lock so only one replica runs a given tick.
+//
+//	jobs := schedule.New(app.Logger)
+//	jobs.Register(schedule.Job{Name: "acl-expire-delegations", Every: time.Minute, Run: svc.Expire},
+//	    schedule.WithSingleton(app.Transactions()))
+//	app.Worker("jobs", jobs.Start)
+//
+// It is the home of the legacy scheduler package (roadmap Phase 4), which now
+// forwards here. Metric names (scheduler_runs_total, …) are unchanged.
 //
 // There is no cron-expression engine here by design: use the in-process
 // Runner for sub-minute/stateful loops (outbox drain, cache refresh, token
 // rotation); use a Kubernetes CronJob for infrequent wall-clock batch work
 // (daily cleanup, reports) instead of adding a cron parser here.
-package scheduler
+package schedule
 
 import (
 	"context"

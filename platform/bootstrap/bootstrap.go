@@ -20,6 +20,7 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -107,6 +108,13 @@ type Spec[C config.Configurer] struct {
 	// Leave it zero to keep declaring dependencies through Deps. Deps still
 	// declares Migrations either way.
 	Profile stack.Profile
+
+	// TLS adjusts the HTTP listener's TLS configuration after server.tls has
+	// been applied, for what a config file cannot say: a client-certificate
+	// check against a trust store that changes at run time
+	// (platform/security/mtls), say. Setting it turns HTTPS on even with no
+	// server.tls.cert_file, provided the hook supplies the certificate.
+	TLS func(*tls.Config) error
 }
 
 // Servable is a long-running listener bootstrap supervises. It exists so the
@@ -198,7 +206,9 @@ type App[C config.Configurer] struct {
 
 	Health *health.Registry
 
-	grpc     Servable
+	grpc Servable
+	// tls is the HTTP listener's TLS configuration; nil serves plain HTTP.
+	tls      *tls.Config
 	group    *errgroup.Group
 	groupCtx context.Context
 	closers  []closer
@@ -539,6 +549,10 @@ func run[C config.Configurer](spec Spec[C]) error {
 	}
 	stage(ctx, log, "wire", time.Since(stageStart))
 
+	if app.tls, err = serverTLS(base.Server.TLS, spec.TLS); err != nil {
+		return fmt.Errorf("server.tls: %w", err)
+	}
+
 	app.served = true
 	return app.serve(ctx, handler, base)
 }
@@ -585,12 +599,19 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 		// version is explicit so the console format, which drops the static
 		// service/version attributes, still says what started. In JSON the
 		// pipeline writes it once.
-		attrs := []slog.Attr{slog.String("addr", srv.Addr)}
+		attrs := []slog.Attr{slog.String("addr", srv.Addr), slog.Bool("tls", a.tls != nil)}
 		if a.Version != "" {
 			attrs = append(attrs, slog.String("version", a.Version))
 		}
 		a.logger().LogAttrs(ctx, slog.LevelInfo, "listening", attrs...)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		var err error
+		if a.tls != nil {
+			srv.TLSConfig = a.tls
+			err = srv.ListenAndServeTLS("", "") // the certificate is in TLSConfig
+		} else {
+			err = srv.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("http server: %w", err)
 		}
 		return nil
