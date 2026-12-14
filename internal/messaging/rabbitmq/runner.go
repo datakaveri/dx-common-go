@@ -10,7 +10,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	"go.uber.org/zap"
 
-	"github.com/datakaveri/dx-common-go/logging"
+	"github.com/datakaveri/dx-common-go/internal/logging"
 )
 
 // Delivery is re-exported so handlers need not import amqp directly.

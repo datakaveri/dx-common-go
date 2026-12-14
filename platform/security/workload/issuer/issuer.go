@@ -30,8 +30,8 @@ import (
 	gojwt "github.com/golang-jwt/jwt/v5"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/datakaveri/dx-common-go/internal/resilience"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
-	"github.com/datakaveri/dx-common-go/resilience"
 )
 
 // ErrAudienceNotGranted means Keycloak issued a token that does not carry the

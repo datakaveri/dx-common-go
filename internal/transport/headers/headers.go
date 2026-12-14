@@ -58,7 +58,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/datakaveri/dx-common-go/auth"
+	"github.com/datakaveri/dx-common-go/internal/auth"
 )
 
 // Header names — exported so callers can also strip/inspect them.

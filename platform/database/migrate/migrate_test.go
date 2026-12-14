@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"context"
 	"embed"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ func TestRun_ModeNoneIsNoOp(t *testing.T) {
 	// No DSN dial should ever happen in ModeNone — an obviously-invalid DSN
 	// proves Run returned before touching the network.
 	cfg := Config{Mode: ModeNone, DSN: "postgres://invalid:invalid@127.0.0.1:1/nope", TableName: "schema_migrations_test"}
-	if err := Run(cfg, testFS, "testdata", nil); err != nil {
+	if err := Run(context.Background(), cfg, testFS, "testdata", nil); err != nil {
 		t.Fatalf("Run with ModeNone must be a no-op, got: %v", err)
 	}
 }

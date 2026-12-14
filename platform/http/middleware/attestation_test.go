@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
+	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 	"github.com/datakaveri/dx-common-go/platform/authz/attestation"
 	"github.com/datakaveri/dx-common-go/platform/authz/decision"
-	dxheaders "github.com/datakaveri/dx-common-go/transport/headers"
 )
 
 func testEnforcer(t *testing.T, caps []string) (*attestation.Issuer, *attestation.Enforcer) {

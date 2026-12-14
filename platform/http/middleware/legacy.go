@@ -3,7 +3,7 @@ package middleware
 import (
 	"net/http"
 
-	"github.com/datakaveri/dx-common-go/auth"
+	"github.com/datakaveri/dx-common-go/internal/auth"
 
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
 )

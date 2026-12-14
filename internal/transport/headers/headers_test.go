@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/datakaveri/dx-common-go/auth"
+	"github.com/datakaveri/dx-common-go/internal/auth"
 )
 
 // ROADMAP P0-17 stage 2. Twelve tests in this file asserted properties of the

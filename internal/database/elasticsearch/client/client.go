@@ -23,7 +23,7 @@ import (
 
 	es "github.com/elastic/go-elasticsearch/v8"
 
-	dxerrors "github.com/datakaveri/dx-common-go/errors"
+	dxerrors "github.com/datakaveri/dx-common-go/internal/errors"
 )
 
 // Client wraps the official low-level client with JSON helpers and dxerrors

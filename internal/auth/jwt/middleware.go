@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/datakaveri/dx-common-go/auth"
-	dxerrors "github.com/datakaveri/dx-common-go/errors"
+	"github.com/datakaveri/dx-common-go/internal/auth"
+	dxerrors "github.com/datakaveri/dx-common-go/internal/errors"
 )
 
 // Middleware returns a chi-compatible middleware that validates Bearer JWTs,

@@ -13,9 +13,9 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
+	"github.com/datakaveri/dx-common-go/internal/transport/clientip"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
-	"github.com/datakaveri/dx-common-go/transport/clientip"
 )
 
 // This file is the standard middleware stack every service gets from

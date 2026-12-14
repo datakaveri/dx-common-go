@@ -13,11 +13,11 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	"github.com/datakaveri/dx-common-go/auth"
+	"github.com/datakaveri/dx-common-go/internal/auth"
+	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 	dxgrpc "github.com/datakaveri/dx-common-go/platform/grpc"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
-	dxheaders "github.com/datakaveri/dx-common-go/transport/headers"
 )
 
 // subjectInterceptor reads the X-Subject-* metadata and puts the user on the

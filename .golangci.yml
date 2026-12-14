@@ -87,10 +87,14 @@ linters:
         # it, and platform/database/sql/pgx is the deliberate, greppable escape
         # hatch. The goal is locality — "who depends on pgx?" should be one
         # grep, not an audit of 23 exported sites across 6 packages.
+        # platform/database/migrate opens its own connection through
+        # golang-migrate's pgx driver (Phase 4: its home moved there from
+        # database/postgres/migrate); no pgx type reaches its API.
         platform-pgx-containment:
           files:
             - "**/platform/**"
             - "!**/platform/database/sql/**"
+            - "!**/platform/database/migrate/**"
           deny:
             - pkg: github.com/jackc/pgx
               desc: "use platform/database/sql (DB, Tx, Repo[T]); for driver-specific work import platform/database/sql/pgx explicitly. See PLATFORM-ARCHITECTURE.md §7.1."
@@ -127,7 +131,7 @@ linters:
             - "!**/database/postgres/client/client_integration_test.go"
             - "!**/database/postgres/client/slowquerytracer.go"
             - "!**/database/postgres/client/slowquerytracer_test.go"
-            - "!**/database/postgres/migrate/runner.go"
+            - "!**/database/postgres/migrate/migrate.go"
             - "!**/dxtest/containers/postgres.go"
             - "!**/httpserver/server.go"
             - "!**/httpserver/server_test.go"
@@ -214,7 +218,7 @@ linters:
       # still get the warning.
       - linters:
           - staticcheck
-        text: "SA1019: github.com/datakaveri/dx-common-go/logging"
+        text: "SA1019: github.com/datakaveri/dx-common-go/(internal/)?logging"
       # Tests log through slog.Default on purpose: it is the platform logger
       # the code under test falls back to.
       - linters:

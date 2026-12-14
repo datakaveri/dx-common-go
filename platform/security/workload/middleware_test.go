@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/datakaveri/dx-common-go/dxtest/keycloak"
+	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
-	dxheaders "github.com/datakaveri/dx-common-go/transport/headers"
 )
 
 // spy records what the protected handler actually saw, so a test can assert on

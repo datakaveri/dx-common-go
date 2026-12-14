@@ -12,7 +12,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
-	"github.com/datakaveri/dx-common-go/logging"
+	"github.com/datakaveri/dx-common-go/internal/logging"
 )
 
 // PublisherConfig configures a ReliablePublisher.

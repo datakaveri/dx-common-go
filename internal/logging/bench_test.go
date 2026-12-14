@@ -11,7 +11,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/datakaveri/dx-common-go/logging"
+	"github.com/datakaveri/dx-common-go/internal/logging"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 

@@ -6,11 +6,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/datakaveri/dx-common-go/auth"
-	dxjwt "github.com/datakaveri/dx-common-go/auth/jwt"
-	"github.com/datakaveri/dx-common-go/auth/resolver"
+	"github.com/datakaveri/dx-common-go/internal/auth"
+	dxjwt "github.com/datakaveri/dx-common-go/internal/auth/jwt"
+	"github.com/datakaveri/dx-common-go/internal/auth/resolver"
+	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
-	dxheaders "github.com/datakaveri/dx-common-go/transport/headers"
 )
 
 // ROADMAP P0-17 stage 2. The subject headers are no longer signed, so the tests

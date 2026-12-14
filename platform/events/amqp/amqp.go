@@ -44,8 +44,8 @@ import (
 	amqp091 "github.com/rabbitmq/amqp091-go"
 	"go.uber.org/zap"
 
-	"github.com/datakaveri/dx-common-go/logging"
-	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
+	"github.com/datakaveri/dx-common-go/internal/logging"
+	dxmq "github.com/datakaveri/dx-common-go/internal/messaging/rabbitmq"
 	"github.com/datakaveri/dx-common-go/platform/events"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )

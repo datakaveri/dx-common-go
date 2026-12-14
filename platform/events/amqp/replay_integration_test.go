@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
+	dxmq "github.com/datakaveri/dx-common-go/internal/messaging/rabbitmq"
 
 	"github.com/datakaveri/dx-common-go/dxtest/containers"
 	"github.com/datakaveri/dx-common-go/platform/events"

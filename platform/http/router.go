@@ -9,7 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
 
-	"github.com/datakaveri/dx-common-go/logging"
+	"github.com/datakaveri/dx-common-go/internal/logging"
 
 	"github.com/datakaveri/dx-common-go/platform/errors"
 	"github.com/datakaveri/dx-common-go/platform/http/style"

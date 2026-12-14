@@ -7,6 +7,25 @@ API, and says so here under **Changed** or **Removed**, with what a service has 
 The `v2.4.RC*` tags predate this policy. Go does not accept them as module versions; `v0.3.0` is the first tag a
 service can require.
 
+## [Unreleased] — v0.6.0
+
+Roadmap Phase 4, "fill the gaps" (owner's order, 2026-12-14): the platform stops depending on the legacy tree,
+then gets homes for event consumers, gRPC clients, e-mail, auditing, metrics, migrations, scheduling and a TLS
+listener. Every service builds and passes its tests against this release unchanged.
+
+### Changed
+
+- **No `platform/` package imports a legacy package any more, directly or indirectly** (Phase 4 exit criterion).
+  The 14 legacy packages the platform was built on moved into `internal/`, where only the SDK can import them:
+  `auth`, `auth/jwt`, `auth/resolver`, `errors`, `logging`, `messaging/rabbitmq`, `resilience`, `observability`,
+  `transport/headers`, `transport/clientip`, `database/elasticsearch/client`, `storage/s3`, `grpc/authzpb`. Each
+  old import path keeps a generated `forward.go` that re-exports every name (types as aliases, so values pass
+  between old and new code), so no service changes; the forwarders go in Phase 6. `apidiff` reports each moved type
+  as "changed from T to internal/…T", which is how it shows an alias; no name was removed and no signature changed.
+- The migration runner's home is now **`platform/database/migrate`**, and its `Run` takes a context and a
+  `*slog.Logger`: `Run(ctx, cfg, fsys, dir, logger)`. `database/postgres/migrate` keeps the old zap signature and
+  forwards. Bootstrap's `Spec.Migrations` is unchanged.
+
 ## [Unreleased] — v0.5.0
 
 Roadmap Phase 3, in two parts.

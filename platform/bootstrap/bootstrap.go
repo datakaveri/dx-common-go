@@ -33,8 +33,8 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/datakaveri/dx-common-go/logging"
-	"github.com/datakaveri/dx-common-go/observability"
+	"github.com/datakaveri/dx-common-go/internal/logging"
+	"github.com/datakaveri/dx-common-go/internal/observability"
 	"github.com/datakaveri/dx-common-go/platform/config"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"

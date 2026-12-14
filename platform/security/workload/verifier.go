@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	dxjwt "github.com/datakaveri/dx-common-go/auth/jwt"
+	dxjwt "github.com/datakaveri/dx-common-go/internal/auth/jwt"
 )
 
 // Verification failures, as sentinels so a caller can branch without matching
