@@ -32,7 +32,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	CreditsService_EnsureAccount_FullMethodName = "/dx.credits.v1.CreditsService/EnsureAccount"
+	CreditsService_EnsureAccount_FullMethodName      = "/dx.credits.v1.CreditsService/EnsureAccount"
+	CreditsService_DeleteUserRequests_FullMethodName = "/dx.credits.v1.CreditsService/DeleteUserRequests"
 )
 
 // CreditsServiceClient is the client API for CreditsService service.
@@ -51,6 +52,12 @@ type CreditsServiceClient interface {
 	// this returns, and a retry after a network timeout must not create a second
 	// account or reset a balance. Callers may invoke it any number of times.
 	EnsureAccount(ctx context.Context, in *EnsureAccountRequest, opts ...grpc.CallOption) (*EnsureAccountResponse, error)
+	// DeleteUserRequests removes every credit request of a user, whatever its
+	// status: dx-user-go calls it when a user without an organisation deletes
+	// their own account. None found is NOT_FOUND; the caller treats any error
+	// as best effort. Served only to the workloads the ledger lists as
+	// delete-requests callers.
+	DeleteUserRequests(ctx context.Context, in *DeleteUserRequestsRequest, opts ...grpc.CallOption) (*DeleteUserRequestsResponse, error)
 }
 
 type creditsServiceClient struct {
@@ -65,6 +72,16 @@ func (c *creditsServiceClient) EnsureAccount(ctx context.Context, in *EnsureAcco
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(EnsureAccountResponse)
 	err := c.cc.Invoke(ctx, CreditsService_EnsureAccount_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *creditsServiceClient) DeleteUserRequests(ctx context.Context, in *DeleteUserRequestsRequest, opts ...grpc.CallOption) (*DeleteUserRequestsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteUserRequestsResponse)
+	err := c.cc.Invoke(ctx, CreditsService_DeleteUserRequests_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +104,12 @@ type CreditsServiceServer interface {
 	// this returns, and a retry after a network timeout must not create a second
 	// account or reset a balance. Callers may invoke it any number of times.
 	EnsureAccount(context.Context, *EnsureAccountRequest) (*EnsureAccountResponse, error)
+	// DeleteUserRequests removes every credit request of a user, whatever its
+	// status: dx-user-go calls it when a user without an organisation deletes
+	// their own account. None found is NOT_FOUND; the caller treats any error
+	// as best effort. Served only to the workloads the ledger lists as
+	// delete-requests callers.
+	DeleteUserRequests(context.Context, *DeleteUserRequestsRequest) (*DeleteUserRequestsResponse, error)
 	mustEmbedUnimplementedCreditsServiceServer()
 }
 
@@ -99,6 +122,9 @@ type UnimplementedCreditsServiceServer struct{}
 
 func (UnimplementedCreditsServiceServer) EnsureAccount(context.Context, *EnsureAccountRequest) (*EnsureAccountResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method EnsureAccount not implemented")
+}
+func (UnimplementedCreditsServiceServer) DeleteUserRequests(context.Context, *DeleteUserRequestsRequest) (*DeleteUserRequestsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteUserRequests not implemented")
 }
 func (UnimplementedCreditsServiceServer) mustEmbedUnimplementedCreditsServiceServer() {}
 func (UnimplementedCreditsServiceServer) testEmbeddedByValue()                        {}
@@ -139,6 +165,24 @@ func _CreditsService_EnsureAccount_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CreditsService_DeleteUserRequests_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteUserRequestsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CreditsServiceServer).DeleteUserRequests(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CreditsService_DeleteUserRequests_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CreditsServiceServer).DeleteUserRequests(ctx, req.(*DeleteUserRequestsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CreditsService_ServiceDesc is the grpc.ServiceDesc for CreditsService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -149,6 +193,10 @@ var CreditsService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "EnsureAccount",
 			Handler:    _CreditsService_EnsureAccount_Handler,
+		},
+		{
+			MethodName: "DeleteUserRequests",
+			Handler:    _CreditsService_DeleteUserRequests_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

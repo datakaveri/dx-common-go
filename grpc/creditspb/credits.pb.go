@@ -148,6 +148,97 @@ func (x *EnsureAccountResponse) GetBalance() int64 {
 	return 0
 }
 
+type DeleteUserRequestsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The user whose credit requests are removed (a TARGET, as in
+	// EnsureAccountRequest; the caller is the verified workload).
+	UserId        string `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteUserRequestsRequest) Reset() {
+	*x = DeleteUserRequestsRequest{}
+	mi := &file_dx_credits_v1_credits_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteUserRequestsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteUserRequestsRequest) ProtoMessage() {}
+
+func (x *DeleteUserRequestsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dx_credits_v1_credits_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteUserRequestsRequest.ProtoReflect.Descriptor instead.
+func (*DeleteUserRequestsRequest) Descriptor() ([]byte, []int) {
+	return file_dx_credits_v1_credits_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *DeleteUserRequestsRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+type DeleteUserRequestsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How many requests were removed.
+	Deleted       int32 `protobuf:"varint,1,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteUserRequestsResponse) Reset() {
+	*x = DeleteUserRequestsResponse{}
+	mi := &file_dx_credits_v1_credits_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteUserRequestsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteUserRequestsResponse) ProtoMessage() {}
+
+func (x *DeleteUserRequestsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dx_credits_v1_credits_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteUserRequestsResponse.ProtoReflect.Descriptor instead.
+func (*DeleteUserRequestsResponse) Descriptor() ([]byte, []int) {
+	return file_dx_credits_v1_credits_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DeleteUserRequestsResponse) GetDeleted() int32 {
+	if x != nil {
+		return x.Deleted
+	}
+	return 0
+}
+
 var File_dx_credits_v1_credits_proto protoreflect.FileDescriptor
 
 const file_dx_credits_v1_credits_proto_rawDesc = "" +
@@ -157,9 +248,14 @@ const file_dx_credits_v1_credits_proto_rawDesc = "" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\"K\n" +
 	"\x15EnsureAccountResponse\x12\x18\n" +
 	"\acreated\x18\x01 \x01(\bR\acreated\x12\x18\n" +
-	"\abalance\x18\x02 \x01(\x03R\abalance2l\n" +
+	"\abalance\x18\x02 \x01(\x03R\abalance\"4\n" +
+	"\x19DeleteUserRequestsRequest\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\"6\n" +
+	"\x1aDeleteUserRequestsResponse\x12\x18\n" +
+	"\adeleted\x18\x01 \x01(\x05R\adeleted2\xd7\x01\n" +
 	"\x0eCreditsService\x12Z\n" +
-	"\rEnsureAccount\x12#.dx.credits.v1.EnsureAccountRequest\x1a$.dx.credits.v1.EnsureAccountResponseB=Z;github.com/datakaveri/dx-common-go/grpc/creditspb;creditspbb\x06proto3"
+	"\rEnsureAccount\x12#.dx.credits.v1.EnsureAccountRequest\x1a$.dx.credits.v1.EnsureAccountResponse\x12i\n" +
+	"\x12DeleteUserRequests\x12(.dx.credits.v1.DeleteUserRequestsRequest\x1a).dx.credits.v1.DeleteUserRequestsResponseB=Z;github.com/datakaveri/dx-common-go/grpc/creditspb;creditspbb\x06proto3"
 
 var (
 	file_dx_credits_v1_credits_proto_rawDescOnce sync.Once
@@ -173,16 +269,20 @@ func file_dx_credits_v1_credits_proto_rawDescGZIP() []byte {
 	return file_dx_credits_v1_credits_proto_rawDescData
 }
 
-var file_dx_credits_v1_credits_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_dx_credits_v1_credits_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_dx_credits_v1_credits_proto_goTypes = []any{
-	(*EnsureAccountRequest)(nil),  // 0: dx.credits.v1.EnsureAccountRequest
-	(*EnsureAccountResponse)(nil), // 1: dx.credits.v1.EnsureAccountResponse
+	(*EnsureAccountRequest)(nil),       // 0: dx.credits.v1.EnsureAccountRequest
+	(*EnsureAccountResponse)(nil),      // 1: dx.credits.v1.EnsureAccountResponse
+	(*DeleteUserRequestsRequest)(nil),  // 2: dx.credits.v1.DeleteUserRequestsRequest
+	(*DeleteUserRequestsResponse)(nil), // 3: dx.credits.v1.DeleteUserRequestsResponse
 }
 var file_dx_credits_v1_credits_proto_depIdxs = []int32{
 	0, // 0: dx.credits.v1.CreditsService.EnsureAccount:input_type -> dx.credits.v1.EnsureAccountRequest
-	1, // 1: dx.credits.v1.CreditsService.EnsureAccount:output_type -> dx.credits.v1.EnsureAccountResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
+	2, // 1: dx.credits.v1.CreditsService.DeleteUserRequests:input_type -> dx.credits.v1.DeleteUserRequestsRequest
+	1, // 2: dx.credits.v1.CreditsService.EnsureAccount:output_type -> dx.credits.v1.EnsureAccountResponse
+	3, // 3: dx.credits.v1.CreditsService.DeleteUserRequests:output_type -> dx.credits.v1.DeleteUserRequestsResponse
+	2, // [2:4] is the sub-list for method output_type
+	0, // [0:2] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -199,7 +299,7 @@ func file_dx_credits_v1_credits_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dx_credits_v1_credits_proto_rawDesc), len(file_dx_credits_v1_credits_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

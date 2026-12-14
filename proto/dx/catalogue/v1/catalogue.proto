@@ -49,6 +49,13 @@ service CatalogueService {
   // PermissionDenied, Unauthenticated, InvalidArgument, Internal) with the
   // same message.
   rpc GetItemWithAccess(GetItemWithAccessRequest) returns (GetItemWithAccessResponse);
+
+  // TransferOwnership hands every item old_owner_id owns in org_id to
+  // new_owner_id: dx-user-go calls it when a provider leaves their
+  // organisation, so their items stay with the organisation's admin. Same
+  // effect as POST /iudx/v2/cat/item/transfer-ownership. Served only to the
+  // workloads the catalogue lists as transfer callers.
+  rpc TransferOwnership(TransferOwnershipRequest) returns (TransferOwnershipResponse);
 }
 
 message GetItemRequest {
@@ -120,4 +127,18 @@ message Item {
   // The item's type as its document spells it, e.g. adex:DataBank: the last
   // of its types, as Java's share listings report it.
   string stored_type = 11;
+}
+
+message TransferOwnershipRequest {
+  // Organisation id (UUID): only items of this organisation move.
+  string org_id = 1;
+  // The current owner (UUID).
+  string old_owner_id = 2;
+  // The new owner (UUID).
+  string new_owner_id = 3;
+}
+
+message TransferOwnershipResponse {
+  // How many items moved.
+  int32 updated = 1;
 }
