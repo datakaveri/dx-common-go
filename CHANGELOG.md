@@ -46,6 +46,8 @@ existed only on `dev-next`. Behaviour changes for existing services are listed u
   opened) and, unlike the `DB` and `Tx` fields, stop the boot when there is no database instead of returning nil.
   Accessors may also be used in `Spec.GRPC`.
   `DX_BOOT_MODE=config-check` prints the stack and validates every enabled component's block.
+- `dx stack [main package]`: prints a service's stack (profile, driver per kind, who chose it, start wave) by
+  running its main (`./cmd/server`, else `.`) in config-check mode; says so when the service declares no profile.
 - `platform/storage` (object storage port, memory store, `storage/s3` for S3 and MinIO, `storagetest` conformance
   suite) and `platform/search` (search port with a small query type, memory engine, `search/elastic`,
   `searchtest`), pulled forward from Phase 4.

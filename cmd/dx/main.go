@@ -10,9 +10,13 @@ import (
 )
 
 func main() {
-	// `dx vet [packages]` is the one command without a subcommand.
+	// `dx vet [packages]` and `dx stack [package]` have no subcommand.
 	if len(os.Args) >= 2 && os.Args[1] == "vet" {
 		exit(cmdVet(os.Args[2:]))
+		return
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "stack" {
+		exit(cmdStack(os.Args[2:]))
 		return
 	}
 	if len(os.Args) < 3 {
@@ -59,5 +63,7 @@ func usage() {
   dx sqlc init               write a canonical sqlc.yaml + db/sqlc/{schema.sql,queries/}
   dx lint config [-check]    write (or check) .golangci.yml from this SDK's enforcement kit,
                              keeping the service's ratchet block
-  dx vet [packages]          run dxvet (the SDK's analyzers) from the SDK checkout this module builds against`)
+  dx vet [packages]          run dxvet (the SDK's analyzers) from the SDK checkout this module builds against
+  dx stack [main package]    print the service's stack (profile, drivers, start waves) without starting it;
+                             runs ./cmd/server (or .) with DX_BOOT_MODE=config-check`)
 }
