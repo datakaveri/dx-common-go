@@ -92,3 +92,28 @@ func TestListContractRejectsBadEnum(t *testing.T) {
 		t.Fatalf("bad status enum: err = %v, want validation error", err)
 	}
 }
+
+// A spec with an alias and an allowed name: the old names pass the transport's
+// unknown-parameter check and the alias is parsed as the canonical name.
+var listAliasSpec = listTestSpec.Alias("endtime", "endTime").Allow("search_term")
+
+type listAliasReq struct {
+	listTestReq
+}
+
+func (q *listAliasReq) FilterSpec() *filter.Spec { return &listAliasSpec }
+
+func TestListContractAcceptsAliasAndAllowedNames(t *testing.T) {
+	raw := "time=2026-01-01T00:00:00Z&endtime=2026-02-01T00:00:00Z&timerel=between&search_term=x"
+	got, err := bind[listAliasReq](listReqFor(t, raw))
+	if err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+	if tf := got.fr.Times(); len(tf) != 1 || tf[0].Rel != filter.Between || tf[0].To.IsZero() {
+		t.Fatalf("times = %+v, want one between with an end", tf)
+	}
+	// The spec without the alias still refuses the old name.
+	if _, err := bind[listTestReq](listReqFor(t, raw)); !errors.IsValidation(err) {
+		t.Fatalf("plain spec: err = %v, want a validation error for endtime", err)
+	}
+}

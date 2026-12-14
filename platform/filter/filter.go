@@ -146,6 +146,12 @@ type Spec struct {
 	fields map[string]Field // by API name
 	times  []Time
 	names  []string // precomputed allowed query-parameter names, sorted
+
+	// aliases maps an accepted older parameter name to the name the spec
+	// parses (see Alias); allowed lists names accepted but never parsed (see
+	// Allow). Both are copied, never shared, when a method derives a new Spec.
+	aliases map[string]string
+	allowed []string
 }
 
 // New freezes a filter contract, validating it. It fails when two fields share
@@ -221,8 +227,112 @@ func (s Spec) TimeKeys() []Key {
 	return out
 }
 
+// Alias returns a copy of the spec that also accepts old as another name for
+// the parameter canonical, which must be one the spec already parses (a filter
+// field, or one of a time field's time/endTime/timerel names).
+//
+// It exists for contracts clients already use. The legacy list parser, like the
+// Java services it copies, names the end of a time range endtime; this package
+// names it endTime. An endpoint moved onto this package keeps its clients
+// working with
+//
+//	var spec = filter.MustNew(fields, filter.DefaultTime("createdAt", keyCreatedAt)).
+//		Alias("endtime", "endTime")
+//
+// A request carrying both names is rejected: the two could disagree, and
+// choosing one silently would hide that. Document the canonical name; the
+// alias is for clients that predate it.
+//
+// Like MustNew, Alias panics on a mistake in the contract (canonical not
+// parsed by the spec, old already accepted), because specs are built once at
+// start-up.
+func (s Spec) Alias(old, canonical string) Spec {
+	if old == "" || old == canonical {
+		panic(fmt.Sprintf("filter: invalid alias %q for %q", old, canonical))
+	}
+	if !s.parses(canonical) {
+		panic(fmt.Sprintf("filter: alias %q names %q, which this spec does not parse", old, canonical))
+	}
+	if s.accepts(old) {
+		panic(fmt.Sprintf("filter: alias %q is already an accepted parameter", old))
+	}
+	out := s.clone()
+	out.aliases[old] = canonical
+	out.names = computeNames(out)
+	return out
+}
+
+// Allow returns a copy of the spec that also accepts the given parameter names
+// without parsing them. The endpoint either reads them itself (a search term
+// handled outside the filter contract) or ignores them because existing
+// clients send them (the legacy list parser accepted search_term and the time
+// parameters on every endpoint, used or not).
+//
+// Unknown parameters are still rejected; Allow only widens the list of known
+// ones. It never widens a result set, because an allowed name is not a filter.
+// It panics on an empty name or one the spec already accepts.
+func (s Spec) Allow(names ...string) Spec {
+	out := s.clone()
+	for _, n := range names {
+		if n == "" || out.accepts(n) {
+			panic(fmt.Sprintf("filter: cannot allow %q: empty or already accepted", n))
+		}
+		out.allowed = append(out.allowed, n)
+	}
+	out.names = computeNames(out)
+	return out
+}
+
+// clone copies the spec's mutable parts so a derived Spec never changes the
+// one it came from (specs are shared package-level values).
+func (s Spec) clone() Spec {
+	out := s
+	out.aliases = make(map[string]string, len(s.aliases)+1)
+	for k, v := range s.aliases {
+		out.aliases[k] = v
+	}
+	out.allowed = append([]string(nil), s.allowed...)
+	return out
+}
+
+// parses reports whether name is a parameter the spec itself reads.
+func (s Spec) parses(name string) bool {
+	if _, ok := s.fields[name]; ok {
+		return true
+	}
+	for _, t := range s.times {
+		tn, en, rn := t.params()
+		if name == tn || name == en || name == rn {
+			return true
+		}
+	}
+	return false
+}
+
+// accepts reports whether name is already accepted in any way.
+func (s Spec) accepts(name string) bool {
+	if s.parses(name) {
+		return true
+	}
+	if _, ok := s.aliases[name]; ok {
+		return true
+	}
+	for _, a := range s.allowed {
+		if a == name {
+			return true
+		}
+	}
+	return false
+}
+
 func computeNames(s Spec) []string {
-	set := make(map[string]struct{}, len(s.fields)+len(s.times)*3)
+	set := make(map[string]struct{}, len(s.fields)+len(s.times)*3+len(s.aliases)+len(s.allowed))
+	for old := range s.aliases {
+		set[old] = struct{}{}
+	}
+	for _, n := range s.allowed {
+		set[n] = struct{}{}
+	}
 	for api := range s.fields {
 		set[api] = struct{}{}
 	}
