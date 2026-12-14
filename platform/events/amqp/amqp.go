@@ -72,6 +72,10 @@ type Config struct {
 	// configs already use (rabbitmq.exchange_name). Exchange wins when both
 	// are set.
 	ExchangeName string `mapstructure:"exchange_name"`
+	// SkipDeclare leaves the exchange alone: it belongs to someone else (the
+	// controlplane's "auditing" exchange), and declaring it with other
+	// arguments than its owner's would close the connection.
+	SkipDeclare bool `mapstructure:"skip_declare"`
 	// ExchangeType defaults to "topic". Topic is what allows a consumer to
 	// bind a pattern ("policy.*") rather than enumerate every routing key.
 	ExchangeType string `mapstructure:"exchange_type"`
@@ -124,9 +128,13 @@ func Open(cfg Config) (*Bus, error) {
 	if cfg.MaxAttempts <= 0 {
 		cfg.MaxAttempts = defaultMaxAttempts
 	}
+	declare := cfg.Exchange
+	if cfg.SkipDeclare {
+		declare = "" // the publisher declares only a named exchange
+	}
 	pub, err := dxmq.NewReliablePublisher(dxmq.PublisherConfig{
 		URL:          cfg.URL,
-		Exchange:     cfg.Exchange,
+		Exchange:     declare,
 		ExchangeType: cfg.ExchangeType,
 		Confirms:     true,
 	})
@@ -181,7 +189,7 @@ func (b *Bus) Publish(ctx context.Context, topic string, e events.Event) error {
 	default:
 		exchange = e.Destination
 	}
-	return b.pub.Publish(ctx, exchange, topic, body, dxmq.PublishOptions{MessageID: e.ID})
+	return b.pub.Publish(ctx, exchange, topic, body, dxmq.PublishOptions{MessageID: e.ID, Type: e.Kind})
 }
 
 // Subscribe binds a durable queue for the group and consumes it.
@@ -295,6 +303,13 @@ func (b *Bus) Check(ctx context.Context) error {
 // service can make readiness depend on it explicitly.
 func (b *Bus) Connected() bool { return b.pub.IsConnected() }
 
+// CheckExchange reports whether exchange exists on the broker, without
+// creating it (a passive declare). For readiness on an exchange another
+// system owns.
+func (b *Bus) CheckExchange(ctx context.Context, exchange string) error {
+	return b.pub.CheckExchange(ctx, exchange)
+}
+
 // WaitConnected waits until the publishing connection is up, or ctx ends.
 //
 // Open does not fail when the broker is unreachable: the publisher keeps
@@ -380,9 +395,10 @@ func decode(d dxmq.Delivery) (events.Event, error) {
 	}
 	var e events.Event
 	if err := json.Unmarshal(d.Body, &e); err == nil && e.Type != "" && len(e.Payload) > 0 {
+		e.Kind = d.Type
 		return e, nil
 	}
-	return events.Event{ID: d.MessageId, Type: d.RoutingKey, Format: events.Raw,
+	return events.Event{ID: d.MessageId, Type: d.RoutingKey, Format: events.Raw, Kind: d.Type,
 		OccurredAt: d.Timestamp, Payload: d.Body}, nil
 }
 

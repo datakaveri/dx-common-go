@@ -77,14 +77,15 @@ func NewOutbox(db dxsql.DB, table string, opts ...OutboxOption) *Outbox {
 	return o
 }
 
-// stored is an outbox row's JSON: the envelope plus how to send it. Format and
-// Destination are not part of the envelope (json:"-"), so they are kept beside
+// stored is an outbox row's JSON: the envelope plus how to send it. Format,
+// Destination and Kind are not part of the envelope (json:"-"), so they are kept beside
 // it; a row written before they existed decodes as an envelope to the default
 // destination, which is what it was.
 type stored struct {
 	Event
 	Format      Format `json:"format,omitempty"`
 	Destination string `json:"destination,omitempty"`
+	Kind        string `json:"kind,omitempty"`
 }
 
 // Write records an event for later publication.
@@ -93,7 +94,7 @@ type stored struct {
 // call it inside sql.Manager.Do alongside the domain write and the two commit
 // together or not at all.
 func (o *Outbox) Write(ctx context.Context, e Event) error {
-	body, err := json.Marshal(stored{Event: e, Format: e.Format, Destination: e.Destination})
+	body, err := json.Marshal(stored{Event: e, Format: e.Format, Destination: e.Destination, Kind: e.Kind})
 	if err != nil {
 		return fmt.Errorf("outbox: encoding event: %w", err)
 	}
@@ -184,7 +185,7 @@ func (o *Outbox) claim(ctx context.Context, limit int) ([]pending, error) {
 			continue
 		}
 		p.event = st.Event
-		p.event.Format, p.event.Destination = st.Format, st.Destination
+		p.event.Format, p.event.Destination, p.event.Kind = st.Format, st.Destination, st.Kind
 		out = append(out, p)
 	}
 	return out, rows.Err()

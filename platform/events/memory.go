@@ -63,7 +63,7 @@ func (m *Memory) Publish(ctx context.Context, topic string, e Event) error {
 	m.mu.RUnlock()
 
 	if e.Format == Raw {
-		e = Event{ID: e.ID, Type: topic, Format: Raw, Payload: e.Payload}
+		e = Event{ID: e.ID, Type: topic, Format: Raw, Kind: e.Kind, Payload: e.Payload}
 	}
 	e.Destination = ""
 	seen := make(map[string]bool, len(subs))

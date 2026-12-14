@@ -190,7 +190,7 @@ func TestEventValidate(t *testing.T) {
 		"empty recipient id": func(e *Event) { e.RecipientIDs = []string{" "} },
 		"half an entity":     func(e *Event) { e.Entity = &Entity{Type: "x"} },
 		"bad variable name":  func(e *Event) { e.Variables = map[string]string{"org-name": "x"} },
-		"oversized variable": func(e *Event) { e.Variables = map[string]string{"x": strings.Repeat("a", maxVariableValue+1)} },
+		"oversized variable": func(e *Event) { e.Variables = map[string]string{"x": strings.Repeat("a", (8<<10)+1)} },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

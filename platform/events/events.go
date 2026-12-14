@@ -101,6 +101,11 @@ type Event struct {
 	// default (on RabbitMQ, the exchange). Empty: the bus's default. Not part
 	// of the envelope.
 	Destination string `json:"-"`
+	// Kind is a label transport tooling shows without reading the body (on
+	// RabbitMQ, the message's type property), such as an e-mail's template
+	// type. Not part of the envelope. Set with WithKind; on a received event,
+	// the transport's label.
+	Kind string `json:"-"`
 }
 
 // Direct is the destination that bypasses routing: the message goes straight
@@ -244,6 +249,9 @@ func WithCorrelationID(id string) Option {
 // (an order id, say) means a retried publish produces the SAME id, and a
 // consumer deduplicating on it sees one event rather than two.
 func WithID(id string) Option { return func(e *Event) { e.ID = id } }
+
+// WithKind sets the event's transport label (Event.Kind).
+func WithKind(kind string) Option { return func(e *Event) { e.Kind = kind } }
 
 // WithOccurredAt records when the fact happened, for a publish that lags it.
 func WithOccurredAt(t time.Time) Option {

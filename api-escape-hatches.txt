@@ -30,6 +30,9 @@ platform/cache/redis       Store.Client  hatch  the driver escape hatch for Redi
 platform/grpc              *             hatch  gRPC protocol types (codes, metadata) at the gRPC edge
 platform/grpc/server       Registrar     hatch  generated gRPC code registers on *grpc.Server
 platform/grpc/server       Options.Interceptors  hatch  extra gRPC interceptors, run after the platform's own
+# The gRPC client edge (Phase 4): generated clients take the connection, and
+# a caller may add interceptors or dial options after the platform's own.
+platform/grpc/client       *             hatch  gRPC protocol types at the gRPC client edge (ClientConn, interceptors, dial options)
 
 # ── Deprecated (removal phase in the godoc) ──────────────────────────────────
 platform/bootstrap         App.Log            deprecated  zap bridge: use App.Logger (Phase 5)

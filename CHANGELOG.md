@@ -37,6 +37,26 @@ listener. Every service builds and passes its tests against this release unchang
   connects, consumers start when it does, readiness reports it without depending on it) instead of handing the
   application nil. A required broker that is down still stops the boot with its host named.
 
+- **`platform/grpc/client`**, the home for outbound gRPC: `Dial(cfg, opts...)` gives a `*Conn` (a
+  `grpc.ClientConnInterface` for generated clients) with keepalive, TLS from config, tracing, retry with a circuit
+  breaker, the caller's `request_id` passed on as `x-request-id`, and `WithWorkload(signer, audience)` putting this
+  service's workload credential on every call (a nil signer adds nothing). `Conn.Reachable` and `Conn.Check` for
+  start-up logs and readiness. Config keys are those of `grpc/client` (`target`, `tls`, `ca_cert_path`, …).
+  `dxlog.Lookup(ctx, key)` reads a correlation value back from the context.
+- **`platform/email`**, the home for e-mail notifications: `email.New(cfg, bus, source, log)` sends `Message`
+  (schemaVersion 2) with `Send`/`SendAsync` and the controlplane's `TemplateRequest` with `SendTemplate`, over the
+  event bus. A parity test shows the same exchange, routing key, body, message id and type property as
+  `notify/email`'s `Sender` and `Notifier`. The message types moved here; `notify/email.Event`, `Request`, `Entity`
+  and the constants are aliases of them.
+- **`platform/audit`**, the home for auditing: `Record` and `GatewayEvent` (same JSON, including the
+  `asset_sort_discription` spelling the consumer expects), `Middleware`, `SetAction`, `FromCtx`, `NewRecord(ctx,…)`,
+  `Record.SetActorFrom(ctx)`, and a `Publisher` (`Open(cfg, log)` on its own connection, or `New(bus, cfg, log)`).
+  A parity test shows the same record as `auditing` for a direct user, a delegation token, a resolved `did`
+  delegation, an app credential and non-UUID ids.
+- `events.WithKind` / `Event.Kind`: a transport label (RabbitMQ's message type property), kept by the outbox.
+  `amqp.Config.SkipDeclare` (`skip_declare`): leave an exchange another system owns undeclared.
+  `amqp.Bus.CheckExchange`.
+
 ### Changed
 
 - **No `platform/` package imports a legacy package any more, directly or indirectly** (Phase 4 exit criterion).

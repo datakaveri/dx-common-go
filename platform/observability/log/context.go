@@ -49,6 +49,20 @@ func With(ctx context.Context, attrs ...slog.Attr) context.Context {
 	return context.WithValue(ctx, ctxKey{}, next)
 }
 
+// Lookup returns the value With put on ctx under key, such as "request_id".
+// For code that passes correlation on to another process (the gRPC client
+// sends request_id to the service it calls); a log line gets these values
+// without asking.
+func Lookup(ctx context.Context, key string) (slog.Value, bool) {
+	attrs, _ := ctx.Value(ctxKey{}).([]slog.Attr)
+	for _, a := range attrs {
+		if a.Key == key {
+			return a.Value, true
+		}
+	}
+	return slog.Value{}, false
+}
+
 // correlation returns the attributes the context contributes to a line: those
 // added with With, then trace_id and span_id when a span is active. A key the
 // line already has is skipped, so an explicit attribute wins and no key is
