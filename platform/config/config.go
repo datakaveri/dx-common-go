@@ -233,7 +233,27 @@ type Server struct {
 	// SECURITY-REVIEW flags: without it any endpoint accepting JSON is a
 	// memory-exhaustion vector.
 	MaxBodyBytes int64 `mapstructure:"max_body_bytes"`
+	// TLS serves HTTPS instead of plain HTTP when CertFile is set.
+	TLS TLS `mapstructure:"tls"`
 }
+
+// TLS is the HTTP listener's transport security (server.tls). Empty: plain
+// HTTP, which is right behind a gateway or mesh that terminates TLS.
+type TLS struct {
+	// CertFile and KeyFile are the server's PEM certificate chain and key.
+	// They are re-read when the files change, so a rotated certificate is
+	// served without a restart.
+	CertFile string `mapstructure:"cert_file"`
+	KeyFile  string `mapstructure:"key_file"`
+	// ClientCAFile, when set, turns on mutual TLS: every client must present
+	// a certificate signed by one of these PEM CAs, or the handshake fails.
+	ClientCAFile string `mapstructure:"client_ca_file"`
+	// MinVersion is "1.2" (the default) or "1.3".
+	MinVersion string `mapstructure:"min_version"`
+}
+
+// Enabled reports whether a certificate is configured.
+func (t TLS) Enabled() bool { return t.CertFile != "" }
 
 // GRPC configures the internal gRPC surface.
 type GRPC struct {

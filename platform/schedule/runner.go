@@ -1,4 +1,4 @@
-package scheduler
+package schedule
 
 import (
 	"context"
@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-	"go.uber.org/zap"
+	"log/slog"
 
-	"github.com/datakaveri/dx-common-go/logging"
+	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // Option configures a Runner at construction time. None are defined yet;
@@ -22,32 +22,45 @@ type Option func(*Runner)
 // JobOption configures one Job's registration.
 type JobOption func(*registeredJob)
 
-// WithSingleton guards j with a non-blocking PostgreSQL advisory lock keyed
-// by Job.Name: when several replicas share pool and register the same job,
+// WithSingleton guards j with a non-blocking lock keyed by Job.Name (pass
+// App.Transactions() for a PostgreSQL advisory lock): when several replicas
+// share the database and register the same job,
 // only the replica that wins the try-lock on a given tick actually runs —
 // the rest skip that tick (counted in scheduler_skipped_singleton_total)
 // rather than piling up behind a blocking lock.
-func WithSingleton(pool *pgxpool.Pool) JobOption {
-	return func(rj *registeredJob) { rj.singletonPool = pool }
+func WithSingleton(locker Locker) JobOption {
+	return func(rj *registeredJob) { rj.locker = locker }
+}
+
+// Locker runs fn holding a named lock, or returns dxsql.ErrLockHeld at once
+// when another holder has it. dxsql.Manager (App.Transactions()) is one: a
+// session-level PostgreSQL advisory lock keyed by an FNV-64a hash of the name,
+// the same key the legacy scheduler used, so old and new replicas exclude each
+// other during a rolling deploy.
+type Locker interface {
+	Lock(ctx context.Context, key string, fn func(context.Context) error) error
 }
 
 type registeredJob struct {
-	job           Job
-	singletonPool *pgxpool.Pool
-	kick          chan struct{}
+	job    Job
+	locker Locker
+	kick   chan struct{}
 }
 
 // Runner runs registered Jobs on their own interval until Start's context is
 // cancelled. Register every job before calling Start; Register after Start
 // has begun is not supported.
 type Runner struct {
-	logger *zap.Logger
+	logger *slog.Logger
 	jobs   []*registeredJob
 }
 
-// New constructs a Runner. logger must not be nil.
-func New[L logging.Compat](logger L, opts ...Option) *Runner {
-	r := &Runner{logger: logging.AsZap(logger)}
+// New constructs a Runner. A nil logger logs to slog.Default().
+func New(logger *slog.Logger, opts ...Option) *Runner {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	r := &Runner{logger: logger}
 	for _, opt := range opts {
 		opt(r)
 	}
@@ -133,25 +146,34 @@ func (r *Runner) runOnce(ctx context.Context, rj *registeredJob) {
 		runCtx, cancel = context.WithTimeout(ctx, rj.job.Timeout)
 		defer cancel()
 	}
+	runCtx = dxlog.With(runCtx, slog.String("job", rj.job.Name))
 
-	if rj.singletonPool != nil {
-		unlock, ok, err := tryAdvisoryLock(runCtx, rj.singletonPool, lockKey(rj.job.Name))
-		if err != nil {
-			r.logger.Error("scheduler: advisory lock check failed", zap.String("job", rj.job.Name), zap.Error(err))
-			return
-		}
-		if !ok {
-			skippedSingletonTotal.WithLabelValues(rj.job.Name).Inc()
-			return
-		}
-		defer unlock()
+	if rj.locker == nil {
+		r.run(runCtx, rj)
+		return
 	}
+	// The run happens inside the lock; its own error is handled by run, so
+	// what Lock returns is only about the lock.
+	err := rj.locker.Lock(runCtx, rj.job.Name, func(ctx context.Context) error {
+		r.run(ctx, rj)
+		return nil
+	})
+	switch {
+	case err == nil:
+	case errors.Is(err, dxsql.ErrLockHeld):
+		skippedSingletonTotal.WithLabelValues(rj.job.Name).Inc()
+	default:
+		r.logger.ErrorContext(runCtx, "scheduler: advisory lock check failed", dxlog.Err(err))
+	}
+}
 
+// run is one run of the job: span, metrics, and the log line on failure.
+func (r *Runner) run(ctx context.Context, rj *registeredJob) {
 	// One span per run (new root — a tick has no inbound trace), so a job's work
 	// and any dependency spans it creates are a navigable trace, and a failure
 	// is a failed trace. Started AFTER the singleton lock so a skipped tick
 	// produces no span.
-	spanCtx, span := startJobSpan(runCtx, rj.job.Name)
+	spanCtx, span := startJobSpan(ctx, rj.job.Name)
 	start := time.Now()
 	err := runProtected(spanCtx, rj.job)
 	duration := time.Since(start)
@@ -159,21 +181,22 @@ func (r *Runner) runOnce(ctx context.Context, rj *registeredJob) {
 
 	runsTotal.WithLabelValues(rj.job.Name).Inc()
 	durationSeconds.WithLabelValues(rj.job.Name).Observe(duration.Seconds())
-	if err != nil {
-		failuresTotal.WithLabelValues(rj.job.Name).Inc()
-		fields := []zap.Field{zap.String("job", rj.job.Name), zap.Int64("duration_ms", duration.Milliseconds())}
-		var pe *panicError
-		switch {
-		case errors.As(err, &pe):
-			r.logger.Error("scheduler: job panicked",
-				append(fields, zap.Any("panic", pe.value), zap.ByteString("stack", pe.stack))...)
-		case logging.IsDependencyFailure(err):
-			// A dependency being down is retried by the next tick; WARN, so a
-			// minute-by-minute job does not page anyone for an outage elsewhere.
-			r.logger.Warn("scheduler: job failed: dependency unavailable", append(fields, logging.ErrorFields(err)...)...)
-		default:
-			r.logger.Error("scheduler: job failed", append(fields, logging.ErrorFields(err)...)...)
-		}
+	if err == nil {
+		return
+	}
+	failuresTotal.WithLabelValues(rj.job.Name).Inc()
+	took := slog.Int64("duration_ms", duration.Milliseconds())
+	var pe *panicError
+	switch {
+	case errors.As(err, &pe):
+		r.logger.ErrorContext(ctx, "scheduler: job panicked", took,
+			slog.Any("panic", pe.value), slog.String("stack", string(pe.stack)))
+	case dxlog.IsDependencyFailure(err):
+		// A dependency being down is retried by the next tick; WARN, so a
+		// minute-by-minute job does not page anyone for an outage elsewhere.
+		r.logger.WarnContext(ctx, "scheduler: job failed: dependency unavailable", took, dxlog.Err(err))
+	default:
+		r.logger.ErrorContext(ctx, "scheduler: job failed", took, dxlog.Err(err))
 	}
 }
 

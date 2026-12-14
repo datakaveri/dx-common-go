@@ -1,17 +1,18 @@
-package scheduler
+package schedule
 
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"go.uber.org/zap"
+	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 )
 
 func TestRunner_FiresJobPeriodically(t *testing.T) {
-	r := New(zap.NewNop())
+	r := New(slog.New(slog.DiscardHandler))
 	var runs int64
 	r.Register(Job{
 		Name:  "periodic-" + t.Name(),
@@ -42,7 +43,7 @@ func TestRunner_FiresJobPeriodically(t *testing.T) {
 }
 
 func TestRunner_PanicRecoveryDoesNotStopTheLoop(t *testing.T) {
-	r := New(zap.NewNop())
+	r := New(slog.New(slog.DiscardHandler))
 	var calls int64
 	r.Register(Job{
 		Name:  "panicking-" + t.Name(),
@@ -76,7 +77,7 @@ func TestRunner_PanicRecoveryDoesNotStopTheLoop(t *testing.T) {
 }
 
 func TestRunner_ErrorDoesNotStopTheLoop(t *testing.T) {
-	r := New(zap.NewNop())
+	r := New(slog.New(slog.DiscardHandler))
 	var calls int64
 	r.Register(Job{
 		Name:  "erroring-" + t.Name(),
@@ -107,7 +108,7 @@ func TestRunner_ErrorDoesNotStopTheLoop(t *testing.T) {
 }
 
 func TestRunner_KickTriggersImmediateRun(t *testing.T) {
-	r := New(zap.NewNop())
+	r := New(slog.New(slog.DiscardHandler))
 	name := "kicked-" + t.Name()
 	var runs int64
 	r.Register(Job{
@@ -148,11 +149,11 @@ func TestRunner_RegisterPanicsOnNonPositiveEvery(t *testing.T) {
 			t.Fatal("expected panic for Job.Every <= 0")
 		}
 	}()
-	New(zap.NewNop()).Register(Job{Name: "bad", Every: 0, Run: func(context.Context) error { return nil }})
+	New(slog.New(slog.DiscardHandler)).Register(Job{Name: "bad", Every: 0, Run: func(context.Context) error { return nil }})
 }
 
 func TestRunner_RegisterPanicsOnDuplicateName(t *testing.T) {
-	r := New(zap.NewNop())
+	r := New(slog.New(slog.DiscardHandler))
 	r.Register(Job{Name: "dup", Every: time.Second, Run: func(context.Context) error { return nil }})
 	defer func() {
 		if recover() == nil {
@@ -160,4 +161,48 @@ func TestRunner_RegisterPanicsOnDuplicateName(t *testing.T) {
 		}
 	}()
 	r.Register(Job{Name: "dup", Every: time.Second, Run: func(context.Context) error { return nil }})
+}
+
+// lockerFunc is a Locker for tests.
+type lockerFunc func(ctx context.Context, key string, fn func(context.Context) error) error
+
+func (f lockerFunc) Lock(ctx context.Context, key string, fn func(context.Context) error) error {
+	return f(ctx, key, fn)
+}
+
+// WithSingleton runs the job only when the lock is won: a held lock skips the
+// tick (no run, no error), a won lock runs it under the job's name, and a
+// failing lock check runs nothing.
+func TestSingletonLock(t *testing.T) {
+	var keys []string
+	for _, c := range []struct {
+		name    string
+		lock    lockerFunc
+		wantRun bool
+	}{
+		{"won", func(ctx context.Context, key string, fn func(context.Context) error) error {
+			keys = append(keys, key)
+			return fn(ctx)
+		}, true},
+		{"held elsewhere", func(context.Context, string, func(context.Context) error) error {
+			return dxsql.ErrLockHeld
+		}, false},
+		{"database down", func(context.Context, string, func(context.Context) error) error {
+			return errors.New("connection refused")
+		}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ran := false
+			r := New(slog.New(slog.DiscardHandler))
+			rj := &registeredJob{job: Job{Name: "acl-expire", Every: time.Minute,
+				Run: func(context.Context) error { ran = true; return nil }}, locker: c.lock}
+			r.runOnce(context.Background(), rj)
+			if ran != c.wantRun {
+				t.Errorf("ran = %v, want %v", ran, c.wantRun)
+			}
+		})
+	}
+	if len(keys) != 1 || keys[0] != "acl-expire" {
+		t.Errorf("lock keys = %v, want [acl-expire]", keys)
+	}
 }
