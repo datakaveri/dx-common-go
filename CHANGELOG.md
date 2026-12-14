@@ -70,6 +70,9 @@ listener. Every service builds and passes its tests against this release unchang
   re-read keeps the last good one), and with `client_ca_file` requires a client certificate signed by those CAs.
   `Spec.TLS` adjusts the TLS configuration for what config cannot say (a trust store that changes at run time).
   Misconfiguration stops the boot with the file named. The `listening` log line says `tls=true|false`.
+- `platform/grpc.WithSubject(ctx, subject)`: the end user an outgoing gRPC call is made for, in the metadata the
+  SDK's gRPC server reads back (it replaces building `transport/headers.Project` by hand). A delegated subject is
+  refused rather than forwarded without its delegation.
 - `platform/security/mtls` and `platform/security/trust`: the legacy `mtls` and `trust` packages, moved; the old
   paths forward.
 
