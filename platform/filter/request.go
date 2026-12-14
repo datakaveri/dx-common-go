@@ -51,6 +51,21 @@ func (r Request) Times() []TimeFilter { return r.times }
 // Empty reports whether the request carries no filters at all.
 func (r Request) Empty() bool { return len(r.exact) == 0 && len(r.times) == 0 }
 
+// Without returns a copy of the request with the exact-match filters on keys
+// removed; the temporal filters are kept. A service uses it when it decides a
+// filter itself: a column pinned to the caller, whatever the client sent for
+// it, or a value it rewrites into other predicates. The receiver is unchanged.
+func (r Request) Without(keys ...Key) Request {
+	exact := make(map[Key][]string, len(r.exact))
+	for k, v := range r.exact {
+		exact[k] = v
+	}
+	for _, k := range keys {
+		delete(exact, k)
+	}
+	return Request{exact: exact, times: r.times}
+}
+
 // Has reports whether an exact-match filter was supplied for a key. A service
 // uses it to apply an operation default only when the client did not filter on
 // that field (e.g. an admin listing that defaults to pending).

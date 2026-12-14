@@ -75,6 +75,17 @@ listener. Every service builds and passes its tests against this release unchang
   refused rather than forwarded without its delegation.
 - `platform/security/mtls` and `platform/security/trust`: the legacy `mtls` and `trust` packages, moved; the old
   paths forward.
+- `filter.Spec.Alias(old, canonical)` and `Spec.Allow(names...)` (owner decision 2026-12-14: move list endpoints
+  without breaking clients). `Alias` accepts an older parameter name for one the spec parses: the legacy list
+  parser and the Java services name the end of a time range `endtime`, this package `endTime`, so
+  `spec.Alias("endtime", "endTime")` keeps those clients working; a request with both names is a 400. `Allow`
+  accepts names the spec does not parse (a search term the handler reads, or parameters existing clients send
+  that the endpoint ignores). Both return a new spec and panic on a contract mistake, like `MustNew`.
+- `filter.Request.Without(keys...)`: a copy of a parsed request without some exact-match filters, for a service that
+  decides those filters itself (a column pinned to the caller, a value rewritten into other predicates).
+- `dxsql.OrderBy(orders)`: renders a resolved order (`ListSchema.Compile`) as an ORDER BY clause, the sibling of
+  `dxsql.Where`, for hand-written statements the query builder cannot express (dx-user-go reads asset requests
+  as `to_jsonb`).
 
 ### Changed
 

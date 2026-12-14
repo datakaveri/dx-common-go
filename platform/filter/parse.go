@@ -20,6 +20,10 @@ import (
 // is an error, never a silently dropped filter, because a dropped filter widens
 // the result set.
 func (s Spec) Parse(q url.Values) (Request, error) {
+	q, err := s.resolveAliases(q)
+	if err != nil {
+		return Request{}, err
+	}
 	req := Request{exact: make(map[Key][]string)}
 	total := 0
 	for api, f := range s.fields {
@@ -47,6 +51,37 @@ func (s Spec) Parse(q url.Values) (Request, error) {
 	}
 	req.times = times
 	return req, nil
+}
+
+// resolveAliases returns the query with every alias renamed to the name the
+// spec parses. The caller's values are not modified. Both names at once is an
+// error rather than a silent choice between two possibly different values.
+func (s Spec) resolveAliases(q url.Values) (url.Values, error) {
+	if len(s.aliases) == 0 {
+		return q, nil
+	}
+	var out url.Values
+	for old, canonical := range s.aliases {
+		vals, ok := q[old]
+		if !ok {
+			continue
+		}
+		if _, both := q[canonical]; both {
+			return nil, errors.Validation("use either " + canonical + " or " + old + ", not both")
+		}
+		if out == nil {
+			out = make(url.Values, len(q))
+			for k, v := range q {
+				out[k] = v
+			}
+		}
+		delete(out, old)
+		out[canonical] = vals
+	}
+	if out == nil {
+		return q, nil
+	}
+	return out, nil
 }
 
 func (s Spec) parseTimes(q url.Values) ([]TimeFilter, error) {
