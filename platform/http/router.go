@@ -96,6 +96,13 @@ type RouterSpec struct {
 	// Docs is mounted at DocsPath when non-nil.
 	Docs     http.Handler
 	DocsPath string
+	// OpenAPI, when set, serves the service's OpenAPI document at DocsPath
+	// (unless Docs is set) and checks requests, and optionally responses,
+	// against it. A request that does not match is answered with a 400
+	// through the router's error path, so ProblemWriter and Style shape it.
+	//
+	//	OpenAPI: doc.Mount(openapi.FromConfig(cfg.OpenAPI)),
+	OpenAPI OpenAPI
 	// Auth wires authentication onto Base. Routes marked Public bypass it.
 	Auth AuthSpec
 	// Mappers are error mappers applied to every handler under this router, and
@@ -152,6 +159,18 @@ type RouterSpec struct {
 	// auth gates, no-route, wrong-method, recovered panics) in the service's
 	// own shape. Nil keeps the platform Problem shape.
 	ProblemWriter ProblemWriter
+}
+
+// OpenAPI is what RouterSpec.OpenAPI takes: an OpenAPI document with what to
+// do with it. platform/http/openapi provides one (Document.Mount); the router
+// does not depend on it, so a service without a document does not build the
+// OpenAPI library in.
+type OpenAPI interface {
+	// Docs serves the document, at paths relative to where it is mounted.
+	Docs() http.Handler
+	// Validator checks requests (and, if configured, responses); a refusal
+	// is written with fail.
+	Validator(fail func(http.ResponseWriter, *http.Request, error)) func(http.Handler) http.Handler
 }
 
 // chiPathValue reads a chi route parameter — the platform's single point of chi
@@ -223,6 +242,16 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 		r.Use(spec.renders(mw))
 	}
 
+	// The OpenAPI check after the service's middleware, where services
+	// placed it when they wired it themselves (an audit layer then records a
+	// refused request too). It writes through the router's error writer.
+	if spec.OpenAPI != nil {
+		o := &options{log: log}
+		r.Use(spec.OpenAPI.Validator(func(w http.ResponseWriter, req *http.Request, err error) {
+			writeError(w, req, err, o)
+		}))
+	}
+
 	// Publish the service's error mappers so every handler adapter under this
 	// router can reach them. Installed for the whole router rather than only
 	// the Base group: a Public route's handler renders errors the same way.
@@ -257,6 +286,9 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 	}
 	if spec.Metrics != nil {
 		r.Method(http.MethodGet, "/metrics", spec.Metrics)
+	}
+	if spec.Docs == nil && spec.OpenAPI != nil {
+		spec.Docs = spec.OpenAPI.Docs()
 	}
 	if spec.Docs != nil {
 		path := spec.DocsPath
