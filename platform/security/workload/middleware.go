@@ -3,8 +3,8 @@ package workload
 import (
 	"net/http"
 
-	dxerrors "github.com/datakaveri/dx-common-go/errors"
-	dxheaders "github.com/datakaveri/dx-common-go/transport/headers"
+	dxerrors "github.com/datakaveri/dx-common-go/internal/errors"
+	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 )
 
 // Middleware establishes the calling workload and constrains what it may claim.

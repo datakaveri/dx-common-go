@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/datakaveri/dx-common-go/internal/logging"
 	"github.com/datakaveri/dx-common-go/internal/sqlopen"
-	"github.com/datakaveri/dx-common-go/logging"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 

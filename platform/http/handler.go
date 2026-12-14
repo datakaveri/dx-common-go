@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"reflect"
 
-	"github.com/datakaveri/dx-common-go/logging"
+	"github.com/datakaveri/dx-common-go/internal/logging"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 	"github.com/datakaveri/dx-common-go/platform/paging"
 )

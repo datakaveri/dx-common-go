@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	dxmigrate "github.com/datakaveri/dx-common-go/database/postgres/migrate"
 	"github.com/datakaveri/dx-common-go/dxtest/containers"
+	dxmigrate "github.com/datakaveri/dx-common-go/platform/database/migrate"
 )
 
 // A separate external test package (migrate_test, not migrate) is required
@@ -30,13 +30,13 @@ func TestRun_AppliesAndIsIdempotent(t *testing.T) {
 	cfg := dxmigrate.Config{Mode: dxmigrate.ModeMigrate, DSN: h.DSN, TableName: table}
 	t.Cleanup(func() { h.Pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+table) })
 
-	if err := dxmigrate.Run(cfg, testFS, "testdata", nil); err != nil {
+	if err := dxmigrate.Run(context.Background(), cfg, testFS, "testdata", nil); err != nil {
 		t.Fatalf("first Run: %v", err)
 	}
 	// Second call must hit golang-migrate's ErrNoChange path internally and
 	// still return nil — proving Run's idempotent-rerun handling works
 	// against a real Postgres, not just in the ModeNone unit test.
-	if err := dxmigrate.Run(cfg, testFS, "testdata", nil); err != nil {
+	if err := dxmigrate.Run(context.Background(), cfg, testFS, "testdata", nil); err != nil {
 		t.Fatalf("second (idempotent) Run: %v", err)
 	}
 }
@@ -56,7 +56,7 @@ func TestRun_SearchPathDirectsSchema(t *testing.T) {
 	t.Cleanup(func() { h.Pool.Exec(ctx, "DROP SCHEMA IF EXISTS "+schema+" CASCADE") })
 
 	cfg := dxmigrate.Config{Mode: dxmigrate.ModeMigrate, DSN: h.DSN, TableName: table, SearchPath: schema}
-	if err := dxmigrate.Run(cfg, testFS, "testdata", nil); err != nil {
+	if err := dxmigrate.Run(context.Background(), cfg, testFS, "testdata", nil); err != nil {
 		t.Fatalf("Run with SearchPath: %v", err)
 	}
 
@@ -77,7 +77,7 @@ func TestStatus_ReportsVersionAndDirty(t *testing.T) {
 	cfg := dxmigrate.Config{Mode: dxmigrate.ModeMigrate, DSN: h.DSN, TableName: table}
 	t.Cleanup(func() { h.Pool.Exec(context.Background(), "DROP TABLE IF EXISTS "+table) })
 
-	if err := dxmigrate.Run(cfg, testFS, "testdata", nil); err != nil {
+	if err := dxmigrate.Run(context.Background(), cfg, testFS, "testdata", nil); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -112,7 +112,7 @@ func TestRun_DirtyState_ReturnsDirtyStateError(t *testing.T) {
 	ctx := context.Background()
 	t.Cleanup(func() { h.Pool.Exec(ctx, "DROP TABLE IF EXISTS "+table) })
 
-	if err := dxmigrate.Run(cfg, testFS, "testdata", nil); err != nil {
+	if err := dxmigrate.Run(context.Background(), cfg, testFS, "testdata", nil); err != nil {
 		t.Fatalf("initial Run: %v", err)
 	}
 
@@ -123,7 +123,7 @@ func TestRun_DirtyState_ReturnsDirtyStateError(t *testing.T) {
 		t.Fatalf("force dirty state: %v", err)
 	}
 
-	err := dxmigrate.Run(cfg, testFS, "testdata", nil)
+	err := dxmigrate.Run(context.Background(), cfg, testFS, "testdata", nil)
 	var dirtyErr *dxmigrate.DirtyStateError
 	if !errors.As(err, &dirtyErr) {
 		t.Fatalf("expected a *DirtyStateError, got %v", err)

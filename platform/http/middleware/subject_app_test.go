@@ -4,7 +4,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/datakaveri/dx-common-go/auth"
+	"github.com/datakaveri/dx-common-go/internal/auth"
 	"github.com/datakaveri/dx-common-go/platform/http/middleware"
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
 )

@@ -1,7 +1,7 @@
 package resolver
 
 import (
-	dxjwt "github.com/datakaveri/dx-common-go/auth/jwt"
+	dxjwt "github.com/datakaveri/dx-common-go/internal/auth/jwt"
 )
 
 // Config selects which inbound identity paths a service accepts.

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	dxmigrate "github.com/datakaveri/dx-common-go/database/postgres/migrate"
 	"github.com/datakaveri/dx-common-go/platform/config"
+	dxmigrate "github.com/datakaveri/dx-common-go/platform/database/migrate"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 )
 

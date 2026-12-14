@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	dxerrors "github.com/datakaveri/dx-common-go/errors"
+	dxerrors "github.com/datakaveri/dx-common-go/internal/errors"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
 )
 

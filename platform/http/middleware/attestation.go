@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 
+	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 	"github.com/datakaveri/dx-common-go/platform/authz/attestation"
 	"github.com/datakaveri/dx-common-go/platform/authz/decision"
-	dxheaders "github.com/datakaveri/dx-common-go/transport/headers"
 )
 
 type obligationsCtxKey struct{}

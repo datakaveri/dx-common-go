@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	authzpb "github.com/datakaveri/dx-common-go/grpc/authzpb"
+	authzpb "github.com/datakaveri/dx-common-go/internal/grpc/authzpb"
 	"github.com/datakaveri/dx-common-go/platform/authz/decision"
 )
 

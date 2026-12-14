@@ -6,9 +6,9 @@ package middleware
 import (
 	"net/http"
 
-	dxjwt "github.com/datakaveri/dx-common-go/auth/jwt"
-	authresolver "github.com/datakaveri/dx-common-go/auth/resolver"
-	dxheaders "github.com/datakaveri/dx-common-go/transport/headers"
+	dxjwt "github.com/datakaveri/dx-common-go/internal/auth/jwt"
+	authresolver "github.com/datakaveri/dx-common-go/internal/auth/resolver"
+	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"

@@ -4,11 +4,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/datakaveri/dx-common-go/auth"
-	dxjwt "github.com/datakaveri/dx-common-go/auth/jwt"
-	dxerrors "github.com/datakaveri/dx-common-go/errors"
+	"github.com/datakaveri/dx-common-go/internal/auth"
+	dxjwt "github.com/datakaveri/dx-common-go/internal/auth/jwt"
+	dxerrors "github.com/datakaveri/dx-common-go/internal/errors"
+	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
-	dxheaders "github.com/datakaveri/dx-common-go/transport/headers"
 )
 
 // Middleware returns a chi-compatible handler that establishes auth.DxUser

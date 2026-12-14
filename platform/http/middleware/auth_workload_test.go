@@ -15,11 +15,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/datakaveri/dx-common-go/auth"
+	"github.com/datakaveri/dx-common-go/internal/auth"
+	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 	"github.com/datakaveri/dx-common-go/platform/http/middleware"
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
-	dxheaders "github.com/datakaveri/dx-common-go/transport/headers"
 )
 
 // These tests cover the composition, not the pieces: that the workload gate

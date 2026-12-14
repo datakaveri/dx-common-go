@@ -10,7 +10,7 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	"go.opentelemetry.io/otel/trace"
 
-	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
+	dxmq "github.com/datakaveri/dx-common-go/internal/messaging/rabbitmq"
 )
 
 // Replay tooling for quarantined events (ROADMAP P0-6).

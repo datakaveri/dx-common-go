@@ -31,7 +31,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
 
-	"github.com/datakaveri/dx-common-go/logging"
+	"github.com/datakaveri/dx-common-go/internal/logging"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 )
 

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/datakaveri/dx-common-go/internal/resilience"
 	"github.com/datakaveri/dx-common-go/platform/authz/decision"
-	"github.com/datakaveri/dx-common-go/resilience"
 )
 
 // Client is a typed AuthZEN PEP client. Safe for concurrent use; construct one

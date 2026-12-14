@@ -20,7 +20,7 @@ import (
 // yields no-op spans and the default propagator injects/extracts nothing, so
 // the publish/consume paths pay effectively zero cost when tracing is off.
 
-const tracerName = "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
+const tracerName = "github.com/datakaveri/dx-common-go/internal/messaging/rabbitmq"
 
 // amqpHeaderCarrier adapts an amqp.Table to the TextMapCarrier interface so the
 // global propagator can read and write trace-context headers on a message.

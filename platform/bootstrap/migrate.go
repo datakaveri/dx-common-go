@@ -5,9 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	dxmigrate "github.com/datakaveri/dx-common-go/database/postgres/migrate"
-	"github.com/datakaveri/dx-common-go/logging"
 	"github.com/datakaveri/dx-common-go/platform/config"
+	dxmigrate "github.com/datakaveri/dx-common-go/platform/database/migrate"
 )
 
 // runMigrations applies the service's schema before any pool is opened.
@@ -69,7 +68,7 @@ func runMigrations(ctx context.Context, deps Deps, base config.Base, log *slog.L
 		TableName:  m.Table,
 		SearchPath: deps.Postgres.Config.SearchPath,
 	}
-	if err := dxmigrate.Run(cfg, m.FS, m.Dir, logging.ToZapContext(ctx, log)); err != nil {
+	if err := dxmigrate.Run(ctx, cfg, m.FS, m.Dir, log); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
 	return nil

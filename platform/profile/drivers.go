@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	dxjwt "github.com/datakaveri/dx-common-go/auth/jwt"
+	dxjwt "github.com/datakaveri/dx-common-go/internal/auth/jwt"
 	"github.com/datakaveri/dx-common-go/platform/cache"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 	"github.com/datakaveri/dx-common-go/platform/events"

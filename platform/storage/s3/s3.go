@@ -21,7 +21,7 @@ import (
 	"io"
 	"time"
 
-	legacy "github.com/datakaveri/dx-common-go/storage/s3"
+	legacy "github.com/datakaveri/dx-common-go/internal/storage/s3"
 
 	"github.com/datakaveri/dx-common-go/platform/storage"
 )

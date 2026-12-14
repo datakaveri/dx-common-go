@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/datakaveri/dx-common-go/dxtest/containers"
-	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
+	dxmq "github.com/datakaveri/dx-common-go/internal/messaging/rabbitmq"
 )
 
 // A publisher whose connection drops must come back ON ITS OWN, not on the

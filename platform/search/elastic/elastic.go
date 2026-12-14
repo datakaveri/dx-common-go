@@ -35,7 +35,7 @@ import (
 	"sync"
 	"time"
 
-	legacy "github.com/datakaveri/dx-common-go/database/elasticsearch/client"
+	legacy "github.com/datakaveri/dx-common-go/internal/database/elasticsearch/client"
 
 	"github.com/datakaveri/dx-common-go/platform/search"
 )
