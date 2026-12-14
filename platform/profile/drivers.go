@@ -10,18 +10,15 @@ import (
 
 	dxjwt "github.com/datakaveri/dx-common-go/auth/jwt"
 	"github.com/datakaveri/dx-common-go/platform/cache"
-	rediscache "github.com/datakaveri/dx-common-go/platform/cache/redis"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 	"github.com/datakaveri/dx-common-go/platform/events"
 	"github.com/datakaveri/dx-common-go/platform/events/amqp"
 	"github.com/datakaveri/dx-common-go/platform/http/middleware"
 	"github.com/datakaveri/dx-common-go/platform/http/style"
 	"github.com/datakaveri/dx-common-go/platform/search"
-	"github.com/datakaveri/dx-common-go/platform/search/elastic"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 	"github.com/datakaveri/dx-common-go/platform/stack"
 	"github.com/datakaveri/dx-common-go/platform/storage"
-	"github.com/datakaveri/dx-common-go/platform/storage/s3"
 )
 
 // The built-in drivers. Each is a plain stack.Driver value, exported so a
@@ -48,27 +45,6 @@ var (
 			}
 			return &stack.Unit{Value: db, Check: db.Check,
 				Close: func(context.Context) error { db.Close(); return nil }}, nil
-		},
-	}
-
-	// Redis is the cache on Redis. Block `redis:` (addr, password, db, …).
-	Redis = stack.Driver{
-		Kind: stack.Cache, Name: "redis", Summary: "Redis",
-		Defaults: map[string]any{"addr": "localhost:6379", "dial_timeout": "5s"},
-		Config:   func() any { return new(rediscache.Config) },
-		Open: func(ctx context.Context, env *stack.Env) (*stack.Unit, error) {
-			var cfg rediscache.Config
-			if err := env.Config(&cfg); err != nil {
-				return nil, err
-			}
-			st, err := rediscache.Open(ctx, cfg)
-			if err != nil {
-				return nil, fmt.Errorf("redis at %s: %w", cfg.Addr, err)
-			}
-			// Keys are prefixed with the service name, so services sharing
-			// one Redis cannot collide.
-			return &stack.Unit{Value: cache.New(st, cache.WithPrefix(env.Service)), Check: st.Check,
-				Close: func(context.Context) error { return st.Close() }}, nil
 		},
 	}
 
@@ -133,43 +109,11 @@ var (
 		},
 	}
 
-	// MinIO is object storage on MinIO. Block `minio:` (endpoint, bucket,
-	// access_key_id, secret_access_key, use_ssl); bucket is required and must
-	// exist.
-	MinIO = s3Driver("minio", "MinIO", map[string]any{"endpoint": "localhost:9000", "force_path_style": true})
-
-	// S3 is object storage on Amazon S3. Block `s3:` (region, bucket,
-	// credentials; endpoint only for another S3-compatible service).
-	S3 = s3Driver("s3", "Amazon S3", nil)
-
 	// MemoryStorage keeps objects in process memory. For tests and laptops.
 	MemoryStorage = stack.Driver{
 		Kind: stack.Storage, Name: "memory", Summary: "in-process, lost on exit",
 		Open: func(context.Context, *stack.Env) (*stack.Unit, error) {
 			return &stack.Unit{Value: storage.Store(storage.NewMemory())}, nil
-		},
-	}
-
-	// Elasticsearch is search on Elasticsearch (or OpenSearch). Block
-	// `elasticsearch:` (addresses, username, password, index_prefix, …).
-	Elasticsearch = stack.Driver{
-		Kind: stack.Search, Name: "elasticsearch", Summary: "Elasticsearch",
-		Defaults: map[string]any{"addresses": []string{"http://localhost:9200"}},
-		Config:   func() any { return new(elastic.Config) },
-		Open: func(_ context.Context, env *stack.Env) (*stack.Unit, error) {
-			var cfg elastic.Config
-			if err := env.Config(&cfg); err != nil {
-				return nil, err
-			}
-			if cfg.IndexPrefix == "" {
-				cfg.IndexPrefix = env.Service + "-"
-			}
-			e, err := elastic.Open(cfg)
-			if err != nil {
-				return nil, err
-			}
-			return &stack.Unit{Value: search.Engine(e), Check: e.Check,
-				Close: func(context.Context) error { return e.Close() }}, nil
 		},
 	}
 
@@ -265,48 +209,6 @@ func (c rabbitConfig) Validate() error {
 		return errors.New("url is required (set rabbitmq.url, or RABBITMQ_URL)")
 	}
 	return nil
-}
-
-type s3Config struct {
-	s3.Config `mapstructure:",squash"`
-}
-
-func (c s3Config) Validate() error {
-	if strings.TrimSpace(c.Bucket) == "" {
-		return errors.New("bucket is required")
-	}
-	return nil
-}
-
-func s3Driver(name, summary string, defaults map[string]any) stack.Driver {
-	return stack.Driver{
-		Kind: stack.Storage, Name: name, Summary: summary, Defaults: defaults,
-		Config: func() any { return new(s3Config) },
-		Open: func(ctx context.Context, env *stack.Env) (*stack.Unit, error) {
-			var cfg s3Config
-			if err := env.Config(&cfg); err != nil {
-				return nil, err
-			}
-			st, err := s3.Open(cfg.Config) //nolint:contextcheck // the S3 client builder takes no context; Check below dials with ctx
-			if err != nil {
-				return nil, err
-			}
-			// Fail the boot on a wrong endpoint, wrong credentials or a
-			// missing bucket, not on the first upload.
-			checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			if err := st.Check(checkCtx); err != nil {
-				where := cfg.Endpoint
-				if where == "" {
-					where = "Amazon S3"
-				}
-				return nil, fmt.Errorf("bucket %q at %s does not exist or these credentials cannot read it: %w",
-					cfg.Bucket, where, err)
-			}
-			return &stack.Unit{Value: storage.Store(st), Check: st.Check,
-				Close: func(context.Context) error { return st.Close() }}, nil
-		},
-	}
 }
 
 type oidcConfig struct {

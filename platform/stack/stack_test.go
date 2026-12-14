@@ -347,3 +347,37 @@ func TestCustomKind(t *testing.T) {
 		t.Errorf("a misspelt custom kind was not reported with the right name: %v", err)
 	}
 }
+
+// TestSuggest: a suggested driver is listed and explained but not linked;
+// With of the real driver replaces the suggestion; deriving a profile leaves
+// the original's suggestions alone.
+func TestSuggest(t *testing.T) {
+	rec := &recorder{}
+	base := stack.NewProfile("lean", "").
+		With(driver(rec, stack.Database, "postgres")).
+		Suggest(stack.Search, "es", "import the es package")
+
+	if got := base.KindsOffered(); len(got) != 2 || got[1] != stack.Search {
+		t.Errorf("kinds offered = %v, want database and search (suggested only)", got)
+	}
+	_, err := stack.Resolve(base, mapSource{"stack.search": "es"})
+	if err == nil || !strings.Contains(err.Error(), "does not link in; import the es package") {
+		t.Errorf("err = %v", err)
+	}
+	plan, err := stack.Resolve(base, mapSource{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plan.String(), "es (opt-in)") {
+		t.Errorf("table lacks the suggestion:\n%s", plan)
+	}
+
+	linked := base.With(driver(rec, stack.Search, "es")).Enable(stack.Search, "es")
+	plan, err = stack.Resolve(linked, mapSource{})
+	if err != nil || !plan.Running(stack.Search) || strings.Contains(plan.String(), "opt-in") {
+		t.Errorf("after With: err %v, plan:\n%s", err, plan)
+	}
+	if _, err := stack.Resolve(base, mapSource{"stack.search": "es"}); err == nil {
+		t.Error("With on a derived profile linked the driver into the original")
+	}
+}

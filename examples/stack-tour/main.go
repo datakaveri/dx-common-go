@@ -3,9 +3,11 @@
 // read, attachments in object storage, full-text search, and an event on
 // every new note.
 //
-// The code names no driver. Which ones run (Redis or memory, MinIO or S3 …)
-// is config.yaml's stack: block, so the same binary runs against real
-// infrastructure (compose.yaml starts it) or entirely in memory:
+// The handlers name no driver. main adds the opt-in drivers the tour may use
+// (Redis, MinIO and S3, Elasticsearch: their libraries are large, so a
+// service links only the ones it adds); which ones run is config.yaml's
+// stack: block, so the same binary runs against real infrastructure
+// (compose.yaml starts it) or entirely in memory:
 //
 //	docker compose -f stack-tour/compose.yaml up -d
 //	go run ./stack-tour
@@ -32,6 +34,9 @@ import (
 	"github.com/datakaveri/dx-common-go/platform/events"
 	httpx "github.com/datakaveri/dx-common-go/platform/http"
 	"github.com/datakaveri/dx-common-go/platform/profile"
+	"github.com/datakaveri/dx-common-go/platform/profile/elasticdriver"
+	"github.com/datakaveri/dx-common-go/platform/profile/redisdriver"
+	"github.com/datakaveri/dx-common-go/platform/profile/s3driver"
 	"github.com/datakaveri/dx-common-go/platform/search"
 	"github.com/datakaveri/dx-common-go/platform/storage"
 )
@@ -56,7 +61,7 @@ var noteCreated = events.NewTopic[note]("note.created")
 func main() {
 	bootstrap.Run(bootstrap.Spec[Config]{
 		Name:    "stack-tour",
-		Profile: profile.Plain(),
+		Profile: profile.Plain().With(redisdriver.Redis, s3driver.MinIO, s3driver.S3, elasticdriver.Elasticsearch),
 		Deps: func(*Config) bootstrap.Deps {
 			return bootstrap.Deps{Migrations: bootstrap.Migrations(migrations, "migrations", "schema_migrations_tour")}
 		},

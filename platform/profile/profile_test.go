@@ -2,8 +2,10 @@ package profile_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,8 +47,8 @@ func TestBuiltInDefaults(t *testing.T) {
 			}
 		}
 	}
-	if got := strings.Join(profile.Plain().DriverNames(stack.Storage), ","); got != "memory,minio,s3" {
-		t.Errorf("plain storage drivers = %s", got)
+	if got := strings.Join(profile.Plain().DriverNames(stack.Storage), ","); got != "memory" {
+		t.Errorf("plain storage drivers = %s, want only memory linked", got)
 	}
 	if _, ok := profile.Plain().Driver(stack.Identity, "dx"); ok {
 		t.Error("the plain profile offers DX identity; it must carry no DX conventions")
@@ -122,49 +124,36 @@ func TestCustomProfileInAFewLines(t *testing.T) {
 	p3dx := profile.Plain().Named("p3dx").Describe("P3DX governance services").
 		Enable(stack.API, "envelope").
 		Enable(stack.Identity, "keycloak").
-		Enable(stack.Storage, "minio")
-	if p3dx.Name() != "p3dx" || p3dx.Default(stack.Storage) != "minio" || p3dx.Default(stack.API) != "envelope" {
-		t.Errorf("custom profile = %s %s %s", p3dx.Name(), p3dx.Default(stack.Storage), p3dx.Default(stack.API))
+		Enable(stack.Events, "rabbitmq")
+	if p3dx.Name() != "p3dx" || p3dx.Default(stack.Events) != "rabbitmq" || p3dx.Default(stack.API) != "envelope" {
+		t.Errorf("custom profile = %s %s %s", p3dx.Name(), p3dx.Default(stack.Events), p3dx.Default(stack.API))
 	}
-	if profile.Plain().Default(stack.Storage) != "" {
+	if profile.Plain().Default(stack.Events) != "" {
 		t.Error("building a custom profile changed the built-in one")
 	}
 }
 
 // TestBlocksAreValidated: each infrastructure driver refuses an incomplete
 // settings block before anything is opened, and says what to set. (Moved here
-// from bootstrap's tests, which use light test drivers.)
+// from bootstrap's tests, which use light test drivers. The opt-in drivers
+// are tested in their own packages, so this package's tests link none of
+// their libraries.)
 func TestBlocksAreValidated(t *testing.T) {
-	plan, err := stack.Resolve(profile.DX(), source(t, "stack:\n  storage: minio\n  events: rabbitmq\n"))
+	plan, err := stack.Resolve(profile.DX(), source(t, "stack:\n  events: rabbitmq\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = plan.CheckConfig(source(t, "workload_verifier:\n  enforcement: \"off\"\n"))
 	if err == nil {
-		t.Fatal("an empty postgres, minio and rabbitmq configuration passed")
+		t.Fatal("an empty postgres and rabbitmq configuration passed")
 	}
 	for _, want := range []string{
 		"database: postgres", "dsn is required", "database: off", // the hint for the 8 services without one
-		"storage: minio", "bucket is required",
 		"events: rabbitmq", "url is required",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error lacks %q:\n%s", want, err)
 		}
-	}
-}
-
-// TestUnreachableRedisNamesTheAddress: a required driver that cannot connect
-// fails its start with the address, so the boot error points at the setting.
-func TestUnreachableRedisNamesTheAddress(t *testing.T) {
-	src := source(t, "stack:\n  database: off\n  cache: redis\nredis:\n  addr: 127.0.0.1:1\n  dial_timeout: 200ms\n")
-	plan, err := stack.Resolve(profile.Plain(), src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = stack.Start(context.Background(), plan, src, slog.New(slog.DiscardHandler), "svc")
-	if err == nil || !strings.Contains(err.Error(), "redis at 127.0.0.1:1") {
-		t.Fatalf("err = %v", err)
 	}
 }
 
@@ -214,5 +203,57 @@ func TestDXIdentityHandle(t *testing.T) {
 	var none *profile.DXAuth // optional identity that failed to start
 	if none.Authenticator() != nil || none.Workload() != nil {
 		t.Error("nil handle methods returned values")
+	}
+}
+
+// TestOptInDriverAskedForWithoutImport: config.yaml turning on a driver the
+// service did not add stops the boot with the package to import, rather
+// than "not a driver"; Enable in code panics with the same advice.
+func TestOptInDriverAskedForWithoutImport(t *testing.T) {
+	for _, c := range []struct{ yaml, pkg string }{
+		{"stack:\n  cache: redis\n", "platform/profile/redisdriver"},
+		{"stack:\n  storage: minio\n", "platform/profile/s3driver"},
+		{"stack:\n  storage: s3\n", "platform/profile/s3driver"},
+		{"stack:\n  search: elasticsearch\n", "platform/profile/elasticdriver"},
+	} {
+		_, err := stack.Resolve(profile.DX(), source(t, c.yaml))
+		if err == nil || !strings.Contains(err.Error(), "does not link in") || !strings.Contains(err.Error(), c.pkg) {
+			t.Errorf("%q: err = %v, want the import of %s", c.yaml, err, c.pkg)
+		}
+	}
+	plan, err := stack.Resolve(profile.DX(), source(t, "stack:\n  database: off\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"redis (opt-in)", "minio (opt-in)", "s3 (opt-in)", "elasticsearch (opt-in)"} {
+		if !strings.Contains(plan.String(), want) {
+			t.Errorf("table lacks %q:\n%s", want, plan)
+		}
+	}
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "s3driver") {
+			t.Errorf("Enable of an opt-in driver not added: recover = %v", r)
+		}
+	}()
+	profile.Plain().Enable(stack.Storage, "minio")
+}
+
+// TestProfileLinksNoHeavyLibrary keeps the reason for the opt-in packages
+// true: package profile must not pull in the Redis, AWS or Elasticsearch
+// clients (together about 33 MB of every service binary), and neither may
+// its tests: go mod tidy records checksums for a dependency's test imports,
+// so they would land in every service's go.sum.
+func TestProfileLinksNoHeavyLibrary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs go list")
+	}
+	out, err := exec.Command("go", "list", "-deps", "-test", "github.com/datakaveri/dx-common-go/platform/profile").CombinedOutput()
+	if err != nil {
+		t.Skipf("go list unavailable: %v\n%s", err, out)
+	}
+	for _, heavy := range []string{"github.com/redis/", "github.com/aws/", "github.com/elastic/"} {
+		if strings.Contains(string(out), heavy) {
+			t.Errorf("package profile depends on %s…; move the driver that needs it to its own package", heavy)
+		}
 	}
 }
