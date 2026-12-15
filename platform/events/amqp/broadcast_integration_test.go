@@ -115,7 +115,8 @@ func TestBroadcastQueueName(t *testing.T) {
 	if !ok || uuid.Validate(rest) != nil {
 		t.Errorf("queue name %q, want gw.appid-revocations.%s.<uuid>", name, host)
 	}
-	if broadcastQueue("q") == broadcastQueue("q") {
+	first, second := broadcastQueue("q"), broadcastQueue("q")
+	if first == second {
 		t.Error("two subscribers got the same queue name")
 	}
 }
