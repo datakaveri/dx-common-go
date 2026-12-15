@@ -58,6 +58,25 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
     request's context (request id, trace).
   - `indexing.Worker` stays at the old path only. Run a periodic sync as a `platform/schedule` Job, which adds
     metrics, tracing and singleton runs.
+- **`platform/http/conditional`, the home for conditional GET** (the last part of the legacy `health`, `middleware`
+  and `httpserver` packages without a platform equivalent; those stay until Phase 6). `ETag(body)`,
+  `NotModified(w, r, etag)` and `Middleware(maxBytes)` replace `middleware.ETagFor`, `middleware.NotModified` and
+  `middleware.Conditional`, with the same tags, so tags clients cached before a service moves still match
+  (`middleware/conditional_parity_test.go` compares both). One fix: a handler that sets its own `ETag` and writes
+  without calling `WriteHeader` keeps its tag (the legacy middleware replaced it). Not carried over:
+  `NotModifiedSince` (no service calls it). The rest of those three packages already has a home, so a service step
+  maps it rather than waiting for new code:
+  - `httpserver.New`/`Start`: `bootstrap` runs the HTTP server (timeouts, graceful drain, TLS listener).
+  - `health.NewHandler`, `Register` and the checkers: `platform/observability/health` (`Registry.Add`, `AddOptional`,
+    `CheckerFunc`), which the router mounts at the same `/healthz/live` and `/healthz/ready` with the same status
+    codes. The bodies differ (`{"status":"up"}` for `{"status":"alive"}`; `{"status":…,"checks":[…]}` for
+    `{"ready":…,"services":{…}}`); dx-gitops reads only the status (Kubernetes probes in `charts/dx-service`,
+    `curl` smoke tests). Database and stack components register their own probes; `health.NewCustomChecker(name, f)`
+    becomes `Add(name, health.CheckerFunc(f))`.
+  - `middleware.RequestID`, `Logger`, `StandardGin`/`StandardStack` and chi's `Recoverer`: `httpx.NewRouter` installs
+    the same chain (request id with the same header checks, request log, real IP, CORS, compression, recovery,
+    timeout); `middleware.RequestIDFromCtx` is `httpx.RequestIDFrom`.
+  - `middleware.Wrap` (gin adapter): no home; gin leaves the fleet with the SADx steps.
 - **Existing message contracts on the event bus** (owner decision 2026-12-14: wire format unchanged). `Topic.Raw()`
   publishes the payload alone, byte for byte what today's consumers read (dx-authz-go's `org.member.*` and `policy.*`
   messages); `Topic.To(destination)` publishes to another exchange, `To(events.Direct)` straight to the queue the
