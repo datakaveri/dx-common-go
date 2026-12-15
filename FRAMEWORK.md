@@ -68,7 +68,7 @@ the low-level client.
 | `auth/jwt` | Keycloak JWKS validation |
 | `auth/resolver` | X-Subject-* identity headers → `DxUser` middleware |
 | `auth/fga` | OpenFGA REST client (`Check`, tuple writes) |
-| `auth/appid` | M2M app-credential gRPC + Keycloak token source |
+| `platform/profile/dxappid` | app credentials and delegations: AppIdVerificationService client, middleware, Keycloak token source, revocation listener on `platform/events` (moved from `auth/appid` on 2026-12-15; the old path forwards and keeps its deprecated listener until Phase 6) |
 | `platform/profile/dxaccess` | DX role and delegation-scope names, `RoleSet`/`ScopeSet` (moved from `auth/authorization` on 2026-12-15; the old path forwards and keeps its deprecated middleware until Phase 6) |
 | `transport/headers` | signed `X-Subject-*` identity headers |
 | `platform/security/envelope`, `mtls`, `trust` | federated-deployment (SADx) crypto/trust |
