@@ -149,6 +149,34 @@ func TestRecordFromSubjectOnly(t *testing.T) {
 	}
 }
 
+// SetAsset fills the same asset fields from the same catalogue item, including
+// the type mapping and the rule that a malformed id leaves the field alone.
+func TestSetAssetMatchesLegacy(t *testing.T) {
+	items := []map[string]any{
+		{"name": "Crops", "shortDescription": "short", "type": []any{"iudx:Resource", "adex:AiModel"},
+			"accessPolicy": "RESTRICTED", "organizationId": orgID, "organization": "Org",
+			"organizationType": "Public", "ownerUserId": userID, "ownerUserName": "Ada"},
+		{"type": "Apps", "organizationId": "not-a-uuid", "ownerUserId": nil, "name": 5},
+		{"type": []string{"iudx:AI-Model"}},
+		{},
+	}
+	for i, item := range items {
+		oldRec := &legacy.Record{AssetID: "x", AssetType: "adex:DataBank"}
+		newRec := &audit.Record{AssetID: "x", AssetType: "adex:DataBank"}
+		oldRec.SetAsset(item)
+		newRec.SetAsset(item)
+		o, n := normal(t, oldRec), normal(t, newRec)
+		if len(o) != len(n) {
+			t.Fatalf("item %d: legacy %v\n   new %v", i, o, n)
+		}
+		for k, v := range o {
+			if n[k] != v {
+				t.Errorf("item %d: %s: legacy %v, new %v", i, k, v, n[k])
+			}
+		}
+	}
+}
+
 // A caller known only as a platform Subject (no resolver identity) still puts
 // its token's issuer on the record.
 func TestRecordFromSubjectKeepsIssuer(t *testing.T) {
