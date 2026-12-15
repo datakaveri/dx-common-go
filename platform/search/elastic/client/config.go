@@ -1,10 +1,9 @@
 package client
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
-
-	"go.uber.org/zap"
 )
 
 // Config holds Elasticsearch connection settings. It is loadable from a config
@@ -54,7 +53,10 @@ type Config struct {
 
 	// Logger, when set, logs each request at Debug and failures at Warn.
 	// Runtime-only — not loadable from config files.
-	Logger *zap.Logger `mapstructure:"-"`
+	//
+	// It was a *zap.Logger at the old import path. No service set it, so it
+	// changed to *slog.Logger without a zap bridge.
+	Logger *slog.Logger `mapstructure:"-"`
 	// Transport overrides the HTTP transport — the seam for tests (canned
 	// responses without a server) and for instrumentation such as
 	// OpenTelemetry. When set, the TLS fields above are ignored: an explicit
