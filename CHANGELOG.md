@@ -29,6 +29,25 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   checking library's types, so services stop importing kin-openapi to word errors. A forbidden extra property is
   reported as `additionalProperties` (the library calls it `properties`). `platform/http` itself does not import the
   library: `RouterSpec.OpenAPI` is a small interface, so a service without a document does not build it in.
+- **`platform/authz/policy` and `platform/authz/check`, the homes for `auth/fga`** (owner's choices, 2026-12-15;
+  `auth/fga` stays unchanged until Phase 6). `auth/fga` was dx-authz-go's contract, not a library wrapper, and it is
+  split by what each part is:
+  - `policy.Request` and `policy.SubjectType`: the body of the `policy.create`/`policy.delete` messages dx-acl-go
+    and dx-catalogue-go send dx-authz-go (was `fga.PolicyRequest`, `fga.SubjectType`).
+  - `check.Request` and `check.Response`: the contract of dx-authz-go's `POST /v1/check` (was `fga.CheckRequest`,
+    `fga.CheckResponse`). Not deprecated: dx-authz-go still serves the endpoint.
+  - `check.Client`, `check.New`, `check.Config`, `check.AuthzWorkload`: the `/v1/check` client (was `fga.Client`).
+    **Deprecated on arrival**: decisions go through `platform/authz/client` (AuthZEN). It has a home because
+    dx-gateway-go still enforces through `/v1/check` (`AUTHZEN_MODE` legacy or shadow) and three services keep
+    `authz.mode=legacy`; it goes when they have moved. Same requests, headers, timeout, circuit breaker, workload
+    credential and answer reading; only the error prefix is new (`authz check:`; no service matches on it). The
+    retry policy is not carried over because it never applied: a check is a POST, which is not retried.
+    `Config.ServiceName` is kept, unused, so config files that set `service_name` still load.
+  - Not carried over: `CreatePolicy`, `DeletePolicy`, `ListPolicies`, `AddGroupMember`, `RemoveGroupMember` and
+    their types. They call `/v1/policies` and `/v1/groups/…`, which dx-authz-go does not serve, and no service calls
+    them.
+  `auth/fga/parity_test.go` pins old and new together: the same fields and tags, and both clients sending the same
+  request and reading the same decision for eight kinds of answer.
 - **Existing message contracts on the event bus** (owner decision 2026-12-14: wire format unchanged). `Topic.Raw()`
   publishes the payload alone, byte for byte what today's consumers read (dx-authz-go's `org.member.*` and `policy.*`
   messages); `Topic.To(destination)` publishes to another exchange, `To(events.Direct)` straight to the queue the
