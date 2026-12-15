@@ -16,10 +16,22 @@
 // different layout still works for filters on keyword fields, but text search
 // then needs the same ".text" sub-fields.
 //
-// It wraps the older database/elasticsearch client for transport, retries,
-// metrics and tracing (roadmap Phase 4 moves that code here), so the
-// Elasticsearch client appears in this package's dependencies and in no
-// platform package's API.
+// It uses the client subpackage for transport, retries, metrics and tracing,
+// so the official Elasticsearch library appears in this package's
+// dependencies and in no platform package's API.
+//
+// # Elasticsearch-only features
+//
+// search.Query covers words, exact and range filters, sorting and paging. A
+// service that needs more (aggregations, geo filters, fuzzy matching, script
+// updates, deep paging) uses the subpackages directly and is then tied to
+// Elasticsearch, on purpose:
+//
+//   - client: the connection and the raw request primitive (Do, DoNDJSON);
+//   - query: builds Elasticsearch's query language as plain Go values;
+//   - repository: runs queries and reads results into the service's types;
+//   - mapping: index layouts, aliases and versioned reindexing;
+//   - indexing: bulk writes, reindex and syncing an index from a source.
 //
 // Layer: L3 (driver).
 package elastic
@@ -35,9 +47,8 @@ import (
 	"sync"
 	"time"
 
-	esclient "github.com/datakaveri/dx-common-go/platform/search/elastic/client"
-
 	"github.com/datakaveri/dx-common-go/platform/search"
+	esclient "github.com/datakaveri/dx-common-go/platform/search/elastic/client"
 )
 
 // Config is the connection configuration. The keys match the older

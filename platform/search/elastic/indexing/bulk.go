@@ -1,9 +1,14 @@
 // Package indexing is the write-path engine of the Elasticsearch framework:
 // the bulk API (mixed index/update/delete with partial-success reporting and
-// transport retry), the reindex primitive, and a generic Source→bulk Syncer
-// with a supervised worker loop. It builds on the client transport and the
-// query DSL and imports no higher package, so the repository layer can compose
-// it without a cycle.
+// transport retry), the reindex primitive, and a generic Source→bulk Syncer.
+// It builds on the client transport and the query DSL and imports no higher
+// package, so the repository layer can compose it without a cycle.
+//
+// To run a Sync periodically, register it as a platform/schedule Job. (The
+// legacy package's Worker loop did that job and was not carried over.)
+//
+// It is Elasticsearch-only. Use platform/search when its engine-neutral Query
+// is enough; see platform/search/elastic for when to use this instead.
 package indexing
 
 import (

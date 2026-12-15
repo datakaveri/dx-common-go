@@ -5,6 +5,9 @@
 // mapping, indexing — builds on this seam rather than reaching for the raw
 // go-elasticsearch client, so error mapping and instrumentation live in exactly
 // one place.
+//
+// It is Elasticsearch-only. Use platform/search when its engine-neutral Query
+// is enough; see platform/search/elastic for when to use this instead.
 package client
 
 import (
