@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/datakaveri/dx-common-go/auth"
+	"github.com/datakaveri/dx-common-go/internal/auth"
 )
 
 // The display name survives the trip to a service whatever it holds, and as a

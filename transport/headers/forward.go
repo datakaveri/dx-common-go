@@ -23,6 +23,8 @@ const (
 	HdrSubjectDelegateeID = ip.HdrSubjectDelegateeID
 	HdrSubjectEmail       = ip.HdrSubjectEmail
 	HdrSubjectID          = ip.HdrSubjectID
+	HdrSubjectIssuer      = ip.HdrSubjectIssuer
+	HdrSubjectName        = ip.HdrSubjectName
 	HdrSubjectOrgID       = ip.HdrSubjectOrgID
 	HdrSubjectRoles       = ip.HdrSubjectRoles
 	HdrSubjectScopes      = ip.HdrSubjectScopes
