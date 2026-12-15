@@ -115,6 +115,16 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   forwards. Bootstrap's `Spec.Migrations` is unchanged.
 - `Topic.Subscribe` takes trailing `...SubscribeOption`. Calls compile unchanged; only a method value stored in a
   variable of the old function type would need the new type (none in the fleet).
+- `executor.New` accepts a `*zap.Logger` again, as well as a `*slog.Logger`, until Phase 5 (the same bridge as
+  `scheduler.New` and `httpserver.New`). v0.3.0 made it slog-only on the grounds that no service called it, but
+  dx-agent-runtime-go, which was not yet in the fleet check, passes a zap logger; it builds against `dev-next`
+  again. A bare `executor.New(nil)` no longer compiles, because Go cannot tell which logger type `nil` is: write
+  `executor.New(slog.Default())`, which is what `nil` meant (no service passes `nil`).
+
+### Fixed
+
+- `executor`: a task's panic is logged before the task counts as finished. Before, `Shutdown` could return, and
+  the process exit, before the line saying why the task died was written.
 
 ## [Unreleased] — v0.5.0
 

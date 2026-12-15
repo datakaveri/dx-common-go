@@ -3,11 +3,13 @@ package executor_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/datakaveri/dx-common-go/internal/logging"
 	"github.com/datakaveri/dx-common-go/platform/executor"
 	"github.com/datakaveri/dx-common-go/platform/observability/log/logtest"
 )
@@ -16,7 +18,7 @@ import (
 // in-flight plan through the application lifecycle".
 
 func TestShutdownWaitsForRunningTasks(t *testing.T) {
-	e := executor.New(nil)
+	e := executor.New(slog.Default())
 
 	var done atomic.Bool
 	release := make(chan struct{})
@@ -52,7 +54,7 @@ func TestShutdownWaitsForRunningTasks(t *testing.T) {
 // its context must be TOLD to stop, or shutdown waits for work that had no
 // reason to end.
 func TestShutdownCancelsTasks(t *testing.T) {
-	e := executor.New(nil)
+	e := executor.New(slog.Default())
 
 	started := make(chan struct{})
 	var sawCancel atomic.Bool
@@ -77,7 +79,7 @@ func TestShutdownCancelsTasks(t *testing.T) {
 // TestGoRefusesDuringShutdown closes the window the fix would otherwise open: a
 // request arriving mid-drain that starts a task nobody waits for.
 func TestGoRefusesDuringShutdown(t *testing.T) {
-	e := executor.New(nil)
+	e := executor.New(slog.Default())
 	if err := e.Shutdown(context.Background()); err != nil {
 		t.Fatalf("Shutdown: %v", err)
 	}
@@ -93,7 +95,7 @@ func TestGoRefusesDuringShutdown(t *testing.T) {
 // TestShutdownReportsATimeout: a task that ignores cancellation must not make
 // shutdown hang forever. The caller's deadline wins and the failure is named.
 func TestShutdownReportsATimeout(t *testing.T) {
-	e := executor.New(nil)
+	e := executor.New(slog.Default())
 
 	release := make(chan struct{})
 	defer close(release)
@@ -119,7 +121,7 @@ func TestShutdownReportsATimeout(t *testing.T) {
 // TestPanicInATaskDoesNotKillTheProcess: one malformed tool response must not
 // become an outage for every session on the replica.
 func TestPanicInATaskDoesNotKillTheProcess(t *testing.T) {
-	e := executor.New(nil)
+	e := executor.New(slog.Default())
 
 	if err := e.Go("panicky", func(context.Context) { panic("boom") }); err != nil {
 		t.Fatalf("Go: %v", err)
@@ -153,6 +155,28 @@ func TestPanicIsLoggedBeforeShutdownReturns(t *testing.T) {
 	}
 }
 
+// TestNewAcceptsAZapLogger: services on dev still hand New a *zap.Logger
+// (dx-agent-runtime-go does). Until roadmap Phase 5 that must compile, and the
+// executor's lines must still reach the platform logger.
+func TestNewAcceptsAZapLogger(t *testing.T) {
+	platformLog, rec := logtest.New(t)
+	// A zap logger writing into platformLog, as bootstrap's App.Log is. This
+	// file does not import zap itself: the lint ratchet keeps zap out of new
+	// files, and the type only has to reach New.
+	zapLog := logging.ToZap(platformLog) //nolint:staticcheck // the deprecated zap bridge is what this test checks
+
+	e := executor.New(zapLog)
+	if err := e.Go("panicky", func(context.Context) { panic("boom") }); err != nil {
+		t.Fatalf("Go: %v", err)
+	}
+	if err := e.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if !panicLogged(rec, "panicky") {
+		t.Errorf("the panic was not logged through the zap logger; lines: %v", rec.Lines())
+	}
+}
+
 // panicLogged reports whether rec holds the executor's panic line for task.
 func panicLogged(rec *logtest.Recorder, task string) bool {
 	for _, line := range rec.Entries() {
@@ -174,7 +198,7 @@ func panicLogged(rec *logtest.Recorder, task string) bool {
 // had completed while the first was still waiting on it. This test failed
 // roughly one run in twenty; -count is what surfaced it.
 func TestConcurrentGoAndShutdown(t *testing.T) {
-	e := executor.New(nil)
+	e := executor.New(slog.Default())
 
 	var (
 		wg      sync.WaitGroup
