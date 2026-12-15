@@ -31,7 +31,8 @@ import (
 
 // caller is what a record needs to know about who made the request.
 type caller struct {
-	id, name, org, orgName   string
+	id, name, issuer         string
+	org, orgName             string
 	roles                    []string
 	delegatorID, delegateeID string
 	appID                    string
@@ -44,14 +45,14 @@ type caller struct {
 // record must say which, exactly as before.
 func callerFrom(ctx context.Context) (caller, bool) {
 	if u, ok := iauth.UserFromCtx(ctx); ok {
-		return caller{id: u.ID, name: u.Name, org: u.OrganisationID, orgName: u.OrganisationName,
+		return caller{id: u.ID, name: u.Name, issuer: u.Issuer, org: u.OrganisationID, orgName: u.OrganisationName,
 			roles: u.Roles, delegatorID: u.DelegatorID, delegateeID: u.DelegateeID, appID: u.AppID}, true
 	}
 	s, ok := identity.From(ctx)
 	if !ok {
 		return caller{}, false
 	}
-	c := caller{id: s.ID, name: s.Name, org: s.Org, orgName: s.OrgName, roles: s.Roles}
+	c := caller{id: s.ID, name: s.Name, issuer: s.Issuer, org: s.Org, orgName: s.OrgName, roles: s.Roles}
 	if d := s.Delegation; d != nil {
 		switch d.Kind {
 		case identity.KindUser:
@@ -91,6 +92,7 @@ func NewRecord(ctx context.Context, originServer, api, method, ip, userAgent, re
 // only well-formed UUIDs: the consumer parses them and would reject the row.
 func (r *Record) fillIdentity(c caller) {
 	r.UserName = c.name
+	r.Issuer = c.issuer
 	r.Role = EffectiveRole(c.roles)
 	if _, err := uuid.Parse(c.id); err == nil {
 		r.UserID = c.id

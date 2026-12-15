@@ -17,6 +17,7 @@ import (
 	"github.com/datakaveri/dx-common-go/platform/audit"
 	"github.com/datakaveri/dx-common-go/platform/events"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
+	"github.com/datakaveri/dx-common-go/platform/security/identity"
 )
 
 const (
@@ -44,7 +45,7 @@ func normal(t *testing.T, v any) map[string]any {
 
 func TestMiddlewareRecordMatchesLegacy(t *testing.T) {
 	users := map[string]legacyauth.DxUser{
-		"self": {ID: userID, Name: "Ada", Roles: []string{"consumer", "provider"},
+		"self": {ID: userID, Name: "Ada", Issuer: "https://kc.example.org/realms/dx", Roles: []string{"consumer", "provider"},
 			OrganisationID: orgID, OrganisationName: "Org"},
 		"delegation token": {ID: userID, Name: "Ada", Roles: []string{"consumer"}, DelegatorID: callerID},
 		"did delegation":   {ID: userID, Name: "Ada", Roles: []string{"org_admin"}, DelegateeID: callerID},
@@ -145,5 +146,14 @@ func TestRecordFromSubjectOnly(t *testing.T) {
 	ctx := context.Background()
 	if r := audit.NewRecord(ctx, audit.OriginAAA, "/x", "GET", "", "", "nope"); r.UserID != "" || r.RequestID != "" {
 		t.Errorf("anonymous record = %+v", r)
+	}
+}
+
+// A caller known only as a platform Subject (no resolver identity) still puts
+// its token's issuer on the record.
+func TestRecordFromSubjectKeepsIssuer(t *testing.T) {
+	ctx := identity.With(context.Background(), identity.Subject{ID: userID, Issuer: "https://kc.example.org/realms/dx"})
+	if r := audit.NewRecord(ctx, audit.OriginAAA, "/x", "GET", "", "", ""); r.Issuer != "https://kc.example.org/realms/dx" {
+		t.Errorf("issuer %q", r.Issuer)
 	}
 }
