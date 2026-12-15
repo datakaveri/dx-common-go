@@ -5,7 +5,10 @@ name: ci
 
 on:
   push:
-    branches: [main, dev, dev-next]
+    # Not dev-next (owner, 2026-12-15): every run there ended in
+    # startup_failure. Programme work runs the same checks locally before
+    # each merge into dev-next.
+    branches: [main, dev]
   pull_request:
 
 jobs:
