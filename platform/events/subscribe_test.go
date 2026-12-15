@@ -114,6 +114,36 @@ func TestSubscribeOptionsOnMemory(t *testing.T) {
 	}
 }
 
+// Broadcast subscribers each receive every message, even with the same group
+// and queue, where group members share one delivery between them.
+func TestBroadcastReachesEverySubscriberOnMemory(t *testing.T) {
+	bus := events.NewMemory()
+	var first, second, shared int
+	count := func(n *int) events.Handler {
+		return func(context.Context, events.Event) error { *n++; return nil }
+	}
+	for _, sub := range []struct {
+		n    *int
+		opts []events.SubscribeOption
+	}{
+		{&first, []events.SubscribeOption{events.Queue("gw.revocations"), events.Broadcast()}},
+		{&second, []events.SubscribeOption{events.Queue("gw.revocations"), events.Broadcast()}},
+		{&shared, []events.SubscribeOption{events.Queue("gw.revocations")}},
+		{&shared, []events.SubscribeOption{events.Queue("gw.revocations")}},
+	} {
+		if err := events.Subscribe(bus, "appid.revoked", "gw", count(sub.n), sub.opts...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := bus.Publish(context.Background(), "appid.revoked",
+		events.Event{ID: "1", Type: "appid.revoked", Version: 1, Payload: json.RawMessage(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if first != 1 || second != 1 || shared != 1 {
+		t.Errorf("first=%d second=%d shared=%d, want 1 each", first, second, shared)
+	}
+}
+
 // bareBus implements only Bus.
 type bareBus struct{ events.Bus }
 
