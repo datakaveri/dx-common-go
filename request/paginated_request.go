@@ -187,7 +187,8 @@ func (b *Builder) AllowedTimeFields(fields ...string) *Builder {
 func (b *Builder) DefaultTimeField(field string) *Builder { b.defaultTimeField = field; return b }
 
 // Build parses and validates the request, returning a PaginatedRequest or a
-// DxError (400) for unknown params or malformed sort/temporal input.
+// DxError (400) for unknown params, a page or size that is not an integer of at
+// least 1, or malformed sort/temporal input. A size above the cap is clamped.
 func (b *Builder) Build() (PaginatedRequest, error) {
 	q := b.r.URL.Query()
 
@@ -199,13 +200,13 @@ func (b *Builder) Build() (PaginatedRequest, error) {
 		}
 	}
 
-	page := parseIntOrDefault(q.Get("page"), defaultPage)
-	if page < 1 {
-		page = defaultPage
+	page, err := positiveIntOrDefault(q.Get("page"), "page", defaultPage)
+	if err != nil {
+		return PaginatedRequest{}, err
 	}
-	size := parseIntOrDefault(q.Get("size"), defaultSize)
-	if size < 1 {
-		size = defaultSize
+	size, err := positiveIntOrDefault(q.Get("size"), "size", defaultSize)
+	if err != nil {
+		return PaginatedRequest{}, err
 	}
 	if size > maxSize {
 		size = maxSize
@@ -356,16 +357,27 @@ func rawQueryParam(rawQuery, key string) string {
 	return ""
 }
 
-// parseIntOrDefault is Java's Integer.parseInt with a default: a value that is
-// not a 32-bit integer (empty, not a number, beyond 2147483647) is def.
-func parseIntOrDefault(s string, def int) int {
+// positiveIntOrDefault reads a page or size the way the controlplane answered
+// it. Its OpenAPI validation (type: integer, minimum: 1) ran first, so a value
+// that is not an integer, or is below 1, is a 400 — silently serving page 1
+// for ?page=-1 hides the client's bug. An integer the validator accepted but
+// Java's Integer.parseInt could not hold (beyond 2147483647) fell back to the
+// default in PaginationRequestBuilder, and still does here.
+func positiveIntOrDefault(s, name string, def int) (int, error) {
 	if s == "" {
-		return def
+		return def, nil
 	}
-	if v, err := strconv.ParseInt(s, 10, 32); err == nil {
-		return int(v)
+	v, err := strconv.ParseInt(s, 10, 32)
+	if err != nil {
+		if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange && !strings.HasPrefix(s, "-") {
+			return def, nil
+		}
+		return 0, dxerrors.NewValidation("invalid value for query parameter " + name + ": " + s)
 	}
-	return def
+	if v < 1 {
+		return 0, dxerrors.NewValidation("invalid value for query parameter " + name + ": " + s)
+	}
+	return int(v), nil
 }
 
 func toSet(items []string) map[string]struct{} {

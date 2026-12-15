@@ -45,10 +45,14 @@ type Params struct {
 //
 // Malformed page/size values are an error rather than a silent fallback to the
 // default: quietly serving page 1 for ?page=abc is how a client ends up
-// paginating in a loop over data it never sees.
+// paginating in a loop over data it never sees. The same holds for a page or
+// size below 1: ?page=-1 or ?size=0 has no meaning, and answering it with page
+// 1 hides a client bug. Both are 400s, as the controlplane's OpenAPI
+// validation (minimum: 1) returned them.
 //
-// Well-formed but out-of-range values ARE clamped rather than rejected —
-// ?size=1000 means "as many as you'll give me", which MaxSize answers honestly.
+// A size above MaxSize IS clamped rather than rejected — ?size=1000 means "as
+// many as you'll give me", which MaxSize answers honestly, and the controlplane
+// accepted sizes up to 1000, so rejecting them would break existing clients.
 func Parse(r *http.Request) (Params, error) {
 	return parse(r.URL.Query(), rawParam(r.URL.RawQuery, ParamSort))
 }
@@ -125,6 +129,9 @@ func intParam(q url.Values, name string, def int) (int, error) {
 	n, err := strconv.Atoi(raw)
 	if err != nil {
 		return 0, &ParamError{Param: name, Reason: "must be an integer", Value: raw}
+	}
+	if n < 1 {
+		return 0, &ParamError{Param: name, Reason: "must be at least 1", Value: raw}
 	}
 	return n, nil
 }

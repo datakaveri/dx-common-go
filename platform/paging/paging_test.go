@@ -158,7 +158,10 @@ func TestParse(t *testing.T) {
 		{name: "defaults when absent", query: "", wantPage: 1, wantSize: paging.DefaultSize},
 		{name: "explicit", query: "page=3&size=25", wantPage: 3, wantSize: 25},
 		{name: "size clamped", query: "size=9999", wantPage: 1, wantSize: paging.MaxSize},
-		{name: "page clamped", query: "page=0", wantPage: 1, wantSize: paging.DefaultSize},
+		{name: "zero page rejected", query: "page=0", wantErr: true},
+		{name: "negative page rejected", query: "page=-1", wantErr: true},
+		{name: "zero size rejected", query: "size=0", wantErr: true},
+		{name: "negative size rejected", query: "size=-1", wantErr: true},
 		{name: "non-numeric page rejected", query: "page=abc", wantErr: true},
 		{name: "non-numeric size rejected", query: "size=ten", wantErr: true},
 		{

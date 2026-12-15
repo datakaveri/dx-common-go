@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/datakaveri/dx-common-go/database/postgres/query"
+	dxerrors "github.com/datakaveri/dx-common-go/errors"
 )
 
 func req(rawQuery string) *Builder {
@@ -176,18 +177,29 @@ func TestConditions_RendersFiltersAndFuzzy(t *testing.T) {
 	}
 }
 
-// page and size are Java ints: a value Integer.parseInt refuses (beyond
-// 2147483647) falls back to the default, as PaginationRequestBuilder does.
-func TestBuild_PageBeyondJavaIntIsDefault(t *testing.T) {
+// page and size are integers of at least 1, as the controlplane's OpenAPI
+// validation required, or a 400. An integer beyond a Java int passed that
+// validation and fell back to the default in Integer.parseInt, so it still does.
+func TestBuild_PageAndSizeBounds(t *testing.T) {
 	for q, want := range map[string][2]int{
-		"page=99999999999&size=5": {1, 5},
-		"page=2147483648":         {1, 10},
 		"page=2147483647&size=1":  {2147483647, 1},
 		"page=%2B3":               {3, 10},
+		"size=500":                {1, 100}, // above the cap: clamped, not rejected
+		"page=99999999999&size=5": {1, 5},   // beyond a Java int: the default
+		"page=2147483648":         {1, 10},
 	} {
 		pr, err := req(q).Build()
 		if err != nil || pr.Page != want[0] || pr.Size != want[1] {
 			t.Errorf("%s: page=%d size=%d err=%v, want %v", q, pr.Page, pr.Size, err, want)
+		}
+	}
+	for _, q := range []string{
+		"page=-99999999999", "page=0", "page=-1", "size=0", "size=-1", "page=abc", "size=ten",
+	} {
+		if pr, err := req(q).Build(); err == nil {
+			t.Errorf("%s: want a 400, got page=%d size=%d", q, pr.Page, pr.Size)
+		} else if !dxerrors.IsValidationError(err) {
+			t.Errorf("%s: want a validation error, got %v", q, err)
 		}
 	}
 }
