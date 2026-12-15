@@ -125,8 +125,6 @@ linters:
             - "!**/auditing/publisher.go"
             - "!**/auth/appid/revocation.go"
             - "!**/auth/appid/revocation_test.go"
-            - "!**/database/elasticsearch/client/config.go"
-            - "!**/database/elasticsearch/client/instrument.go"
             - "!**/database/elasticsearch/indexing/worker.go"
             - "!**/database/postgres/client/client_integration_test.go"
             - "!**/database/postgres/client/slowquerytracer.go"

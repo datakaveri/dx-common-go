@@ -3,7 +3,7 @@ package indexing
 import (
 	"context"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
 )
 
 // Doc is one document to index: an id and its body. An empty ID lets the caller

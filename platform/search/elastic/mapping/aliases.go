@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"sort"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
 )
 
 // EnsureAlias points alias at index, creating the alias if it doesn't exist

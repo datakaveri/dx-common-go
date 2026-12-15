@@ -36,14 +36,17 @@ behavior. A service imports the packages it needs and writes only domain code.
 dynamic filter/sort/page; **sqlc** for static complex JOIN/aggregate reads; raw
 `$N` SQL only for dynamic-WHERE + JSONB/PostGIS/window functions. No ORM.
 
-### Persistence — Elasticsearch (`database/elasticsearch/*`)
+### Persistence — Elasticsearch (`platform/search/elastic/*`)
+Moved from `database/elasticsearch/*` on 2026-12-15; the old paths forward here until Phase 6.
+Use `platform/search` first; these packages are for Elasticsearch-only features.
+
 | Package | Purpose |
 |---|---|
 | `client` | transport, config, health, the `Do`/`DoNDJSON` request seam |
 | `query` | pure request DSL (bool/term/range/geo/agg/highlight/KNN) |
 | `repository` | `Repo[T]`, search execution, document CRUD, scroll/PIT |
 | `mapping` | `MappingBuilder`/`AutoMap` + alias/reindex/migrate/ILM lifecycle |
-| `indexing` | bulk engine + reindex + generic `Source→bulk` Syncer + Worker |
+| `indexing` | bulk engine + reindex + generic `Source→bulk` Syncer (run it periodically with `platform/schedule`) |
 
 ### Caching (`cache`, `database/redis`)
 `cache` owns the `Cache` contract + `GetOrLoad[T]` (singleflight stampede
@@ -97,7 +100,7 @@ the low-level client.
 
 - **Leaf utilities** (`errors`, `config`, `resilience`, `metrics`) import only stdlib
   (+ their driver). Everything may import them.
-- **No cross-store imports**: `database/postgres/*` and `database/elasticsearch/*` never
+- **No cross-store imports**: `database/postgres/*` and `platform/search/elastic/*` never
   import each other.
 - **Within a store**, the layering is one-directional: `query`/`client` are leaves →
   `indexing`/`mapping`/`dao` → `repository`. No layer reaches "up".
@@ -181,7 +184,7 @@ template can't rot. Copy-and-rename it to start a service.
   `DX_TEST_PG_DSN`/`ES_TEST_ADDR`; they **skip** (never fail) when Docker is absent, so plain
   `go test ./...` stays green everywhere.
 - Every public package ships doc comments + tests; new stores/modules add a package README
-  (see `database/elasticsearch/README.md`, `resilience/README.md`).
+  (see `platform/search/elastic/README.md`, `internal/resilience/README.md`).
 
 ---
 

@@ -16,10 +16,22 @@
 // different layout still works for filters on keyword fields, but text search
 // then needs the same ".text" sub-fields.
 //
-// It wraps the older database/elasticsearch client for transport, retries,
-// metrics and tracing (roadmap Phase 4 moves that code here), so the
-// Elasticsearch client appears in this package's dependencies and in no
-// platform package's API.
+// It uses the client subpackage for transport, retries, metrics and tracing,
+// so the official Elasticsearch library appears in this package's
+// dependencies and in no platform package's API.
+//
+// # Elasticsearch-only features
+//
+// search.Query covers words, exact and range filters, sorting and paging. A
+// service that needs more (aggregations, geo filters, fuzzy matching, script
+// updates, deep paging) uses the subpackages directly and is then tied to
+// Elasticsearch, on purpose:
+//
+//   - client: the connection and the raw request primitive (Do, DoNDJSON);
+//   - query: builds Elasticsearch's query language as plain Go values;
+//   - repository: runs queries and reads results into the service's types;
+//   - mapping: index layouts, aliases and versioned reindexing;
+//   - indexing: bulk writes, reindex and syncing an index from a source.
 //
 // Layer: L3 (driver).
 package elastic
@@ -35,9 +47,8 @@ import (
 	"sync"
 	"time"
 
-	legacy "github.com/datakaveri/dx-common-go/internal/database/elasticsearch/client"
-
 	"github.com/datakaveri/dx-common-go/platform/search"
+	esclient "github.com/datakaveri/dx-common-go/platform/search/elastic/client"
 )
 
 // Config is the connection configuration. The keys match the older
@@ -60,7 +71,7 @@ type Config struct {
 
 // Engine implements search.Engine over Elasticsearch.
 type Engine struct {
-	c      *legacy.Client
+	c      *esclient.Client
 	prefix string
 
 	mu      sync.Mutex
@@ -72,7 +83,7 @@ var _ search.Engine = (*Engine)(nil)
 // Open connects and pings the cluster, so a wrong address fails the boot
 // rather than the first search.
 func Open(cfg Config) (*Engine, error) {
-	c, err := legacy.New(legacy.Config{
+	c, err := esclient.New(esclient.Config{
 		Addresses: cfg.Addresses, Username: cfg.Username, Password: cfg.Password,
 		APIKey: cfg.APIKey, Timeout: cfg.Timeout, CACertPath: cfg.CACertPath,
 		EnableMetrics: true, EnableTracing: true,
@@ -155,7 +166,7 @@ func (ix *index) Put(ctx context.Context, id string, doc any) error {
 
 func (ix *index) Get(ctx context.Context, id string, dest any) error {
 	raw, err := ix.e.c.Do(ctx, http.MethodGet, ix.path("_doc", id), nil)
-	if legacy.IsNotFound(err) {
+	if esclient.IsNotFound(err) {
 		return fmt.Errorf("%w: %q", search.ErrNotFound, id)
 	}
 	if err != nil {
@@ -176,7 +187,7 @@ func (ix *index) Get(ctx context.Context, id string, dest any) error {
 
 func (ix *index) Delete(ctx context.Context, id string) error {
 	_, err := ix.e.c.Do(ctx, http.MethodDelete, ix.path("_doc", id)+"?refresh=wait_for", nil)
-	if legacy.IsNotFound(err) {
+	if esclient.IsNotFound(err) {
 		return nil
 	}
 	return err
@@ -188,7 +199,7 @@ func (ix *index) Search(ctx context.Context, q search.Query) (search.Result, err
 		return search.Result{}, err
 	}
 	raw, err := ix.e.c.Do(ctx, http.MethodPost, ix.path("_search"), body)
-	if legacy.IsNotFound(err) {
+	if esclient.IsNotFound(err) {
 		return search.Result{}, nil // the index was never written: nothing matches
 	}
 	if err != nil {

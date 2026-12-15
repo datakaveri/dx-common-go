@@ -1,6 +1,7 @@
 package client
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 	"sync"
@@ -9,7 +10,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"go.uber.org/zap"
+
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // Metrics are registered once per process on the default Prometheus registry
@@ -41,11 +43,11 @@ func registerMetrics() {
 // transport rather than changing any call site.
 type observedTransport struct {
 	next    http.RoundTripper
-	logger  *zap.Logger
+	logger  *slog.Logger
 	metrics bool
 }
 
-func newObservedTransport(next http.RoundTripper, logger *zap.Logger, metrics bool) http.RoundTripper {
+func newObservedTransport(next http.RoundTripper, logger *slog.Logger, metrics bool) http.RoundTripper {
 	if metrics {
 		registerMetrics()
 	}
@@ -75,18 +77,20 @@ func (o *observedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		reqDuration.WithLabelValues(req.Method).Observe(elapsed.Seconds())
 	}
 	if o.logger != nil {
+		// The request's context carries the caller's request id and trace,
+		// so these lines join the request that caused them.
 		if err != nil {
-			o.logger.Warn("elasticsearch request failed",
-				zap.String("method", req.Method),
-				zap.String("path", req.URL.Path),
-				zap.Duration("duration", elapsed),
-				zap.Error(err))
+			o.logger.WarnContext(req.Context(), "elasticsearch request failed",
+				slog.String("method", req.Method),
+				slog.String("path", req.URL.Path),
+				slog.Duration("duration", elapsed),
+				dxlog.Err(err))
 		} else {
-			o.logger.Debug("elasticsearch request",
-				zap.String("method", req.Method),
-				zap.String("path", req.URL.Path),
-				zap.String("status", status),
-				zap.Duration("duration", elapsed))
+			o.logger.DebugContext(req.Context(), "elasticsearch request",
+				slog.String("method", req.Method),
+				slog.String("path", req.URL.Path),
+				slog.String("status", status),
+				slog.Duration("duration", elapsed))
 		}
 	}
 	return res, err

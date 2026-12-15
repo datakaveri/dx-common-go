@@ -5,6 +5,9 @@
 // searches structurally instead of hand-writing JSON, and the repository
 // package executes them.
 //
+// It is Elasticsearch-only. Use platform/search when its engine-neutral Query
+// is enough; see platform/search/elastic for when to use this instead.
+//
 //	q := query.Bool().
 //	    Must(query.Match("title", "solar pump")).
 //	    Filter(query.Term("status", "ACTIVE")).

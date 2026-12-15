@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/query"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/query"
 )
 
 // dx-common (Java) dev ElasticsearchServiceImpl applies QueryModel.toSortOptions

@@ -1,4 +1,9 @@
-# `database/elasticsearch` — the shared Elasticsearch framework
+# `platform/search/elastic` — the shared Elasticsearch framework
+
+**Start with `platform/search`.** Its engine-neutral `Query` (words, exact and range filters, sorting, paging) runs on
+Elasticsearch in production and in memory in tests, and the service never names the engine. Use the packages described
+here only for what that `Query` cannot say: aggregations, geo filters, fuzzy matching, script updates, deep paging,
+index lifecycle. Code that does is tied to Elasticsearch, on purpose.
 
 A production-grade, reusable Elasticsearch layer for every Go service. It owns **all**
 Elasticsearch infrastructure — connection lifecycle, TLS/retries/observability, query building,
@@ -7,19 +12,22 @@ pagination, and a generic index-sync worker — so a service writes only its **d
 and search logic, never raw `go-elasticsearch` calls or hand-built query JSON.
 
 > Restructured 2026-07-05 from the flat `database/elastic` package into cohesive sub-packages.
-> The API is the same set of capabilities, re-homed; adopters import the sub-package they need.
+> Moved 2026-12-15 from `database/elasticsearch/*` to `platform/search/elastic/*` (next-gen SDK Phase 5). The old
+> import paths forward here until Phase 6, so existing code builds unchanged. Two changes came with the move:
+> `client.Config.Logger` is now a `*slog.Logger`, and the indexing `Worker` stayed behind at the old path (run a
+> periodic job with `platform/schedule` instead).
 
 ---
 
 ## 1. Package layout
 
 ```
-database/elasticsearch/
+platform/search/elastic/
 ├── client/       transport: Client, Config, health; the single request seam (Do/DoNDJSON)
 ├── query/        pure DSL — build query.SearchRequest and query fragments; no I/O
 ├── repository/   execution + typed access: Repo[T], Search, document CRUD, scroll/PIT
 ├── mapping/      index schema (MappingBuilder, AutoMap) + lifecycle (alias/reindex/migrate/ILM)
-└── indexing/     bulk engine + reindex + generic Source→bulk Syncer + supervised Worker
+└── indexing/     bulk engine + reindex + generic Source→bulk Syncer
 ```
 
 **Dependency direction (acyclic):**
@@ -49,7 +57,7 @@ layers it needs; the seams never cross back "up".
 | Index mappings, analyzers, templates | `mapping` | `mapping.NewMapping()`, `mapping.AutoMap[T]()` |
 | Create/ensure/alias/migrate indices | `mapping` | `EnsureIndex`, `EnsureAlias`, `SwapAlias`, `MigrateIndex`, `PutILMPolicy` |
 | Bulk index/update/delete | `indexing` | `indexing.BulkDo`, `BulkIndexWithRetry` |
-| Backfill / continuous sync from a source | `indexing` | `indexing.Sync`, `indexing.Worker` |
+| Backfill / continuous sync from a source | `indexing` | `indexing.Sync` (periodic: a `platform/schedule` Job) |
 
 ---
 
@@ -57,9 +65,9 @@ layers it needs; the seams never cross back "up".
 
 ```go
 import (
-    esclient "github.com/datakaveri/dx-common-go/database/elasticsearch/client"
-    esquery  "github.com/datakaveri/dx-common-go/database/elasticsearch/query"
-    esrepo   "github.com/datakaveri/dx-common-go/database/elasticsearch/repository"
+    esclient "github.com/datakaveri/dx-common-go/platform/search/elastic/client"
+    esquery  "github.com/datakaveri/dx-common-go/platform/search/elastic/query"
+    esrepo   "github.com/datakaveri/dx-common-go/platform/search/elastic/repository"
 )
 
 // 1. Config (loadable from your service config tree via mapstructure)
@@ -106,7 +114,7 @@ hh.Register("elasticsearch", health.NewCustomChecker("elasticsearch", c.HealthCh
 | `MaxRetries` / `DisableRetry` | `max_retries`/`disable_retry` | transport retry on 429/502/503/504 |
 | `MaxIdleConnsPerHost` | `max_idle_conns_per_host` | keep-alive pool (set 32–100 under load) |
 | `EnableMetrics` | `enable_metrics` | Prometheus `dx_elastic_*` metrics |
-| `Logger` | (runtime) | zap request logging |
+| `Logger` | (runtime) | `*slog.Logger` for request logging |
 | `Transport` | (runtime) | inject an `http.RoundTripper` — test mocks / OTel |
 
 ---
@@ -168,7 +176,7 @@ the new index, reindexes, and atomically swaps the alias. Also: `PutMapping` (ad
 
 ---
 
-## 7. Bulk, sync & workers (`indexing`)
+## 7. Bulk and sync (`indexing`)
 
 ```go
 // one-shot bulk with partial-success stats + transport retry
@@ -177,18 +185,19 @@ stats, err := indexing.BulkDo(ctx, c, "items", ops, 3)
 // generic backfill: drain any Source, bulk-index each batch
 rep, err := indexing.Sync(ctx, c, myPostgresCursor, indexing.SyncConfig{Index: "items"})
 
-// standing worker: re-sync on an interval, panic-safe, launch under errgroup
-w := &indexing.Worker{Name: "items-sync", Interval: 5*time.Minute, RunOnStart: true,
-    Job: func(ctx context.Context) error {
+// re-sync on an interval: a platform/schedule Job (panic recovery, metrics, tracing)
+jobs := schedule.New(app.Logger)
+jobs.Register(schedule.Job{Name: "items-sync", Every: 5 * time.Minute,
+    Run: func(ctx context.Context) error {
         _, err := indexing.Sync(ctx, c, newCursor(), indexing.SyncConfig{Index: "items"})
         return err
-    }}
-g.Go(func() error { return w.Start(ctx) })
+    }})
+app.Go("items-sync", jobs.Start)
 ```
 
 `Source` is a one-method interface (`Next(ctx) (batch []Doc, done bool, err error)`) — implement
-it over a Postgres cursor, a paged API, a file, a Kafka partition. For sub-minute cadence or
-cross-replica singleton coordination, register the job with `dx-common-go/scheduler` instead.
+it over a Postgres cursor, a paged API, a file, a Kafka partition. For cross-replica singleton
+coordination, register the job with `schedule.WithSingleton`.
 
 ---
 
@@ -197,7 +206,7 @@ cross-replica singleton coordination, register the job with `dx-common-go/schedu
 - **Metrics** (`EnableMetrics: true`): `dx_elastic_requests_total{method,status}` +
   `dx_elastic_request_duration_seconds{method}` on the default Prometheus registry.
 - **Logging** (`Logger`): each request at Debug, failures at Warn.
-- **Tracing**: `Config.Transport` is the seam — wrap with `otelhttp.NewTransport` when OTel lands.
+- **Tracing** (`EnableTracing: true`): a client span per request, through `otelhttp`.
 - **Health**: `*Client.HealthCheck` (nil for green/yellow, error for red/unreachable).
 - **Errors**: every non-2xx maps to the shared `dxerrors` taxonomy (404→NotFound, 400→Validation,
   409→Conflict, else Internal) — handlers get the right HTTP status for free.
@@ -230,4 +239,4 @@ cross-replica singleton coordination, register the job with `dx-common-go/schedu
 2. `c := esclient.New(cfg.Elastic)` at boot; register `c.HealthCheck`.
 3. Define your document type `T`; `esrepo.New[T](c, index)` (embed it in a domain repo).
 4. Build searches with the `query` DSL / fluent `NewSearch`; provision indices with `mapping`.
-5. Reach for `indexing.Sync`/`Worker` only if you backfill or continuously index from a source.
+5. Reach for `indexing.Sync` only if you backfill or continuously index from a source.

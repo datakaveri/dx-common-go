@@ -4,6 +4,9 @@
 // scroll/PIT deep pagination, and typed bulk. It composes the client transport,
 // the query DSL, and the indexing engine — a service repo embeds *Repo[T] and
 // writes only its domain methods.
+//
+// It is Elasticsearch-only. Use platform/search when its engine-neutral Query
+// is enough; see platform/search/elastic for when to use this instead.
 package repository
 
 import (
@@ -14,8 +17,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/query"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/query"
 )
 
 // Hit is one search hit.

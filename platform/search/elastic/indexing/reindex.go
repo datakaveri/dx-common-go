@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
 )
 
 // Reindex copies documents from src to dst, optionally transforming them with

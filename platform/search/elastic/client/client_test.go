@@ -1,8 +1,12 @@
 package client
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -151,5 +155,80 @@ func TestBuildTransportTracing(t *testing.T) {
 				t.Fatalf("otelhttp wrap = %v, want %v (type %T)", isOTel, tt.wantOTelWrap, rt)
 			}
 		})
+	}
+}
+
+// TestLoggerRecordsRequests pins the request log lines: one Debug line per
+// answered request and one Warn line per request that got no answer, each
+// with the method, the path and how long it took.
+func TestLoggerRecordsRequests(t *testing.T) {
+	// failNext makes the fake transport fail the next request the way a
+	// dropped connection does: with an error and no response.
+	var failNext atomic.Bool
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if failNext.Load() {
+			return nil, errors.New("connection reset")
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header: http.Header{
+				"Content-Type":      []string{"application/json"},
+				"X-Elastic-Product": []string{"Elasticsearch"},
+			},
+			Body:    io.NopCloser(strings.NewReader(`{"status":"green"}`)),
+			Request: r,
+		}, nil
+	})
+
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	// DisableRetry keeps the failure to one request, so one Warn line.
+	c, err := New(Config{Addresses: []string{"http://mock:9200"}, Transport: rt, Logger: logger, DisableRetry: true})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	if _, err := c.ClusterHealth(context.Background()); err != nil {
+		t.Fatalf("ClusterHealth: %v", err)
+	}
+	failNext.Store(true)
+	if _, err := c.ClusterHealth(context.Background()); err == nil {
+		t.Fatal("ClusterHealth should fail when the transport does")
+	}
+
+	var lines []map[string]any
+	for _, raw := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+		var line map[string]any
+		if err := json.Unmarshal([]byte(raw), &line); err != nil {
+			t.Fatalf("log line is not JSON: %q", raw)
+		}
+		// The official client checks the server's product once, with GET /,
+		// before the first real request. That line is not under test.
+		if line["path"] == "/" {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) != 2 {
+		t.Fatalf("got %d log lines, want 2:\n%s", len(lines), buf.String())
+	}
+
+	ok, failed := lines[0], lines[1]
+	if ok["level"] != "DEBUG" || ok["msg"] != "elasticsearch request" || ok["status"] != "200" {
+		t.Errorf("answered request logged as %v", ok)
+	}
+	if failed["level"] != "WARN" || failed["msg"] != "elasticsearch request failed" {
+		t.Errorf("failed request logged as %v", failed)
+	}
+	if errText, _ := failed["error"].(string); !strings.Contains(errText, "connection reset") {
+		t.Errorf("failed request's error = %v, want it to name the cause", failed["error"])
+	}
+	for _, line := range lines {
+		if line["method"] != http.MethodGet || line["path"] != "/_cluster/health" {
+			t.Errorf("line %v: want method GET and path /_cluster/health", line)
+		}
+		if _, hasDuration := line["duration"]; !hasDuration {
+			t.Errorf("line %v has no duration", line)
+		}
 	}
 }

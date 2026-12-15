@@ -3,9 +3,9 @@ package repository
 import (
 	"context"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/indexing"
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/query"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/indexing"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/query"
 )
 
 // Repo is a typed repository over one index — the common case (search/get/

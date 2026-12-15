@@ -3,6 +3,9 @@
 // multi-fields, nested/join/vector fields, analyzers, templates), plus
 // alias/reindex/migrate operations that implement the versioned-index model.
 // It builds on the client transport and the indexing reindex primitive.
+//
+// It is Elasticsearch-only. Use platform/search when its engine-neutral Query
+// is enough; see platform/search/elastic for when to use this instead.
 package mapping
 
 import (
@@ -14,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
 )
 
 // MappingBuilder assembles an index-creation body — mappings (field types,
