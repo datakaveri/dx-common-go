@@ -1,6 +1,10 @@
 package sql
 
 import (
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/datakaveri/dx-common-go/platform/errors"
 )
 
@@ -9,6 +13,7 @@ import (
 const (
 	sqlstateUniqueViolation     = "23505"
 	sqlstateForeignKeyViolation = "23503"
+	sqlstateRestrictViolation   = "23001"
 	sqlstateNotNullViolation    = "23502"
 	sqlstateCheckViolation      = "23514"
 	sqlstateExclusionViolation  = "23P01"
@@ -54,7 +59,12 @@ func MapError(err error) error {
 	switch pgErrorCode(err) {
 	case sqlstateUniqueViolation:
 		return errors.Wrap(err, errors.CodeConflict, "a record with those values already exists")
+	case sqlstateRestrictViolation:
+		return errors.Wrap(err, errors.CodeConflict, stillReferenced)
 	case sqlstateForeignKeyViolation:
+		if blockedByReferences(err) {
+			return errors.Wrap(err, errors.CodeConflict, stillReferenced)
+		}
 		return errors.Wrap(err, errors.CodeValidation, "a referenced record does not exist")
 	case sqlstateNotNullViolation:
 		return errors.Wrap(err, errors.CodeValidation, "a required field is missing")
@@ -73,6 +83,18 @@ func MapError(err error) error {
 		return errors.Wrap(err, errors.CodeInternal, "schema mismatch")
 	}
 	return errors.Wrap(err, errors.CodeDatabase, "database error")
+}
+
+const stillReferenced = "other records still refer to this one"
+
+// blockedByReferences tells the two foreign key violations apart: deleting or
+// re-keying a row others point at, from writing one that points at nothing.
+// PostgreSQL gives both the same code and reports the same table for both, so
+// only its message differs. A server with translated messages is not
+// recognised, and gets the second meaning.
+func blockedByReferences(err error) bool {
+	var pgErr *pgconn.PgError
+	return asPgError(err, &pgErr) && strings.HasPrefix(pgErr.Message, "update or delete on table")
 }
 
 // IsRetryable reports whether err is a concurrency failure worth re-running a
