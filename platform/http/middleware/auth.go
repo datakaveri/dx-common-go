@@ -160,7 +160,7 @@ func SubjectFrom(r *http.Request) (identity.Subject, bool) {
 	}
 
 	sub := identity.Subject{
-		ID: u.ID, Email: u.Email, Name: u.Name,
+		ID: u.ID, Email: u.Email, Name: u.Name, Issuer: u.Issuer,
 		Org: u.OrganisationID, OrgName: u.OrganisationName,
 		Roles: u.Roles,
 	}

@@ -30,6 +30,11 @@ type Subject struct {
 	Email string
 	Name  string
 
+	// Issuer is the iss claim of the token the caller sent, kept for the audit
+	// trail. Empty for an application credential and for a resolved
+	// delegation, where the identity is not the token's.
+	Issuer string
+
 	// Org is the organisation the subject belongs to.
 	Org     string
 	OrgName string

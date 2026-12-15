@@ -39,3 +39,14 @@ func TestSubjectFromResolvedDelegation(t *testing.T) {
 		}
 	}
 }
+
+// The token's issuer reaches the platform Subject, for the audit trail (dev
+// PR #46 added it to the legacy identity).
+func TestSubjectFromKeepsIssuer(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	r = r.WithContext(auth.WithUser(r.Context(), auth.DxUser{ID: "u-1", Name: "N", Issuer: "https://kc/realms/dx"}))
+	s, ok := middleware.SubjectFrom(r)
+	if !ok || s.Issuer != "https://kc/realms/dx" || s.Name != "N" {
+		t.Fatalf("subject = %+v", s)
+	}
+}

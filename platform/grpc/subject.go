@@ -34,8 +34,12 @@ func WithSubject(ctx context.Context, s identity.Subject) (context.Context, erro
 	if s.Delegation != nil {
 		return ctx, errors.New("grpc: WithSubject does not forward a delegated subject")
 	}
+	// Name and Issuer travel as the legacy headers.Project sends them (dev PR
+	// #46), so a downstream service sees the same caller whichever path the
+	// calling service is on.
 	h, err := dxheaders.Project(auth.DxUser{
-		ID: s.ID, Email: s.Email, Roles: s.Roles, OrganisationID: s.Org,
+		ID: s.ID, Email: s.Email, Name: s.Name, Issuer: s.Issuer,
+		Roles: s.Roles, OrganisationID: s.Org,
 	})
 	if err != nil {
 		return ctx, fmt.Errorf("grpc: subject: %w", err)
