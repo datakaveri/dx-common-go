@@ -43,6 +43,7 @@ import (
 	"runtime/debug"
 	"sync"
 
+	"github.com/datakaveri/dx-common-go/internal/logging"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
@@ -69,18 +70,32 @@ type Executor struct {
 	inFlight  int
 }
 
-// New builds an Executor. A nil log means the platform logger that bootstrap
-// installs (slog.Default), which is what a service wants: pass nil.
-func New(log *slog.Logger) *Executor {
-	if log == nil {
-		log = slog.Default()
-	}
+// New builds an Executor that reports a panicking task to log.
+//
+// Pass the platform logger that bootstrap installs, which is what a service
+// wants:
+//
+//	exec := executor.New(slog.Default())
+//
+// It takes a *slog.Logger. Until roadmap Phase 5 it also takes a *zap.Logger,
+// so services on dev that pass one keep compiling (dx-agent-runtime-go does);
+// the zap logger's lines go through the platform pipeline like any other. A
+// nil logger of either type means slog.Default. A bare nil does not compile:
+// Go cannot tell which of the two logger types it is.
+func New[L logging.Compat](log L) *Executor {
 	// context.Background, deliberately: these tasks outlive the request that
 	// started them, so deriving from a request context would cancel them the
 	// moment the response is written — which is the bug that makes people reach
 	// for `go func()` with a detached context in the first place.
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Executor{log: log, ctx: ctx, cancel: cancel, drained: make(chan struct{})}
+	return &Executor{
+		// ToSlog turns a nil logger into slog.Default and a zap logger into
+		// a slog one, so the rest of this package only ever sees slog.
+		log:     logging.ToSlog(log),
+		ctx:     ctx,
+		cancel:  cancel,
+		drained: make(chan struct{}),
+	}
 }
 
 // Go runs fn on a goroutine this Executor owns.
@@ -130,17 +145,21 @@ func (e *Executor) spawn(name string, fn func(context.Context)) error {
 	taskCtx := dxlog.With(e.ctx, slog.String("task", name))
 	go func() {
 		defer func() {
-			e.mu.Lock()
-			e.inFlight--
-			e.mu.Unlock()
-			e.wg.Done()
 			// Recover INSIDE this goroutine. A panic here would otherwise take
 			// the whole process down, turning one malformed tool response into
 			// an outage for every session on the replica.
+			//
+			// Log BEFORE wg.Done: once the task counts as finished, Shutdown
+			// may return and the process exit, and the line saying why the
+			// task died would be lost.
 			if r := recover(); r != nil {
 				e.log.ErrorContext(taskCtx, "panic in background task",
 					slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
 			}
+			e.mu.Lock()
+			e.inFlight--
+			e.mu.Unlock()
+			e.wg.Done()
 		}()
 		fn(taskCtx)
 	}()
