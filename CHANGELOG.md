@@ -176,6 +176,12 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   strings in DX tokens, a DX convention. `auth/authorization` forwards every name (aliases and the same typed
   constants), so the strings a service puts in `Route.Roles` are unchanged. A new test pins the five role strings,
   as one already pinned the scopes. Users: 10 services (29 files), whose steps change the import path only.
+- From `dev` (PRs #46, #47, synced 2026-12-15), carried to the platform so a migrated service sends and records
+  what it does on `dev`: `identity.Subject.Issuer` (the caller's token issuer; `middleware.SubjectFrom` fills it),
+  `platform/grpc.WithSubject` now forwards the display name and issuer (`X-Subject-Name`, `X-Subject-Issuer`, the
+  headers the legacy `headers.Project` writes), `platform/audit` records fill `issuer`, and
+  `audit.Record.SetAsset(item)` fills the asset fields from a catalogue item (same code and mapping as
+  `auditing.Record.SetAsset`; parity-tested). `transport/headers` forwards the two new header names.
 - `filter.Spec.Alias(old, canonical)` and `Spec.Allow(names...)` (owner decision 2026-12-14: move list endpoints
   without breaking clients). `Alias` accepts an older parameter name for one the spec parses: the legacy list
   parser and the Java services name the end of a time range `endtime`, this package `endTime`, so
