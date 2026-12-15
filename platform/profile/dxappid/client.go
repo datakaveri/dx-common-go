@@ -1,4 +1,4 @@
-package appid
+package dxappid
 
 import (
 	"context"
@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/auth"
-	"github.com/datakaveri/dx-common-go/grpc/appidpb"
-	grpcclient "github.com/datakaveri/dx-common-go/grpc/client"
+	"github.com/datakaveri/dx-common-go/internal/auth"
+	"github.com/datakaveri/dx-common-go/internal/grpc/appidpb"
+	grpcclient "github.com/datakaveri/dx-common-go/internal/grpc/client"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )

@@ -186,6 +186,15 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   private queue (on RabbitMQ: not durable, exclusive, deleted with its connection, named `<queue>.<host>.<uuid>`; no
   dead-letter queue). For news every copy must act on, such as dropping a revoked credential from its cache. The
   in-memory bus gives each broadcast subscription its own delivery. Tested on a real RabbitMQ.
+- **`platform/profile/dxappid`, the home for `auth/appid`** (Phase 5, owner's option (a), 2026-12-15). The client
+  (`VerifyAppId` with its cache, `ResolveDelegation`, `CheckItemAccess`, `GetItem`, `Invalidate`), `Middleware`,
+  `DelegationMiddleware` and the token source moved without change (same 401/403 bodies, gRPC calls and error
+  strings); `auth/appid` forwards them. `RevocationConsumer` is new on `platform/events` (broadcast subscription on its
+  own bus with `SkipDeclare`): same config keys, exchange, binding key `##`, queue names and handling of each message;
+  it takes a `*slog.Logger`. `auth/appid/revocation_parity_test.go` runs old and new on a real RabbitMQ. One
+  difference an operator can see: the new listener holds two connections to the revocation vhost (the bus opens a
+  publishing connection it does not use), where the old held one. Users: dx-gateway-go, dx-dataplane-proxy-go,
+  dx-dataplane-rs-go.
 - `filter.Spec.Alias(old, canonical)` and `Spec.Allow(names...)` (owner decision 2026-12-14: move list endpoints
   without breaking clients). `Alias` accepts an older parameter name for one the spec parses: the legacy list
   parser and the Java services name the end of a time range `endtime`, this package `endTime`, so
@@ -200,6 +209,8 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 
 ### Changed
 
+- `grpc/client` and `grpc/appidpb` moved into `internal/` (as `grpc/authzpb` did in Phase 4) so
+  `platform/profile/dxappid` can use them; both old paths forward. Generated code and wire contract unchanged.
 - **No `platform/` package imports a legacy package any more, directly or indirectly** (Phase 4 exit criterion).
   The 14 legacy packages the platform was built on moved into `internal/`, where only the SDK can import them:
   `auth`, `auth/jwt`, `auth/resolver`, `errors`, `logging`, `messaging/rabbitmq`, `resilience`, `observability`,
@@ -220,6 +231,7 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 
 ### Deprecated
 
+- `auth/appid.RevocationConsumer`, `NewRevocationConsumer`: use `platform/profile/dxappid`'s, parity-tested.
 - `auth/authorization.ForRoles`, `ForScope`, `ForRolesGin`, `ForScopeGin`: not carried to the platform. Routes are
   gated with `platform/http`'s `Route.Roles`; no service calls these (checked on `dev` and `dev-next`). Removed in
   Phase 6 with the rest of the legacy tree.

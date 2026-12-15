@@ -36,6 +36,10 @@ const revocationKey = "##"
 type Invalidator interface{ Invalidate(appID string) }
 
 // RevocationConsumer listens for revocations.
+//
+// Deprecated: use platform/profile/dxappid.RevocationConsumer, which reads the
+// same exchange the same way through platform/events (revocation_parity_test.go
+// runs both). This one is removed in roadmap Phase 6.
 type RevocationConsumer struct {
 	inv []Invalidator
 	log *zap.Logger
@@ -46,6 +50,9 @@ type RevocationConsumer struct {
 
 // NewRevocationConsumer builds the consumer; every invalidator is told about
 // each revoked app.
+//
+// Deprecated: use platform/profile/dxappid.NewRevocationConsumer, which takes a
+// *slog.Logger. This one is removed in roadmap Phase 6.
 func NewRevocationConsumer[L logging.Compat](queuePrefix string, log L, inv ...Invalidator) *RevocationConsumer {
 	return &RevocationConsumer{inv: inv, log: logging.AsZap(log), queuePrefix: queuePrefix}
 }

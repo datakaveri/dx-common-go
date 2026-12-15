@@ -1,4 +1,4 @@
-package appid
+package dxappid
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/resilience"
+	"github.com/datakaveri/dx-common-go/internal/resilience"
 )
 
 // tokenSource fetches and caches a Keycloak service-account token via the
