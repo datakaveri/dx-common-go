@@ -35,7 +35,7 @@ import (
 	"sync"
 	"time"
 
-	legacy "github.com/datakaveri/dx-common-go/internal/database/elasticsearch/client"
+	esclient "github.com/datakaveri/dx-common-go/platform/search/elastic/client"
 
 	"github.com/datakaveri/dx-common-go/platform/search"
 )
@@ -60,7 +60,7 @@ type Config struct {
 
 // Engine implements search.Engine over Elasticsearch.
 type Engine struct {
-	c      *legacy.Client
+	c      *esclient.Client
 	prefix string
 
 	mu      sync.Mutex
@@ -72,7 +72,7 @@ var _ search.Engine = (*Engine)(nil)
 // Open connects and pings the cluster, so a wrong address fails the boot
 // rather than the first search.
 func Open(cfg Config) (*Engine, error) {
-	c, err := legacy.New(legacy.Config{
+	c, err := esclient.New(esclient.Config{
 		Addresses: cfg.Addresses, Username: cfg.Username, Password: cfg.Password,
 		APIKey: cfg.APIKey, Timeout: cfg.Timeout, CACertPath: cfg.CACertPath,
 		EnableMetrics: true, EnableTracing: true,
@@ -155,7 +155,7 @@ func (ix *index) Put(ctx context.Context, id string, doc any) error {
 
 func (ix *index) Get(ctx context.Context, id string, dest any) error {
 	raw, err := ix.e.c.Do(ctx, http.MethodGet, ix.path("_doc", id), nil)
-	if legacy.IsNotFound(err) {
+	if esclient.IsNotFound(err) {
 		return fmt.Errorf("%w: %q", search.ErrNotFound, id)
 	}
 	if err != nil {
@@ -176,7 +176,7 @@ func (ix *index) Get(ctx context.Context, id string, dest any) error {
 
 func (ix *index) Delete(ctx context.Context, id string) error {
 	_, err := ix.e.c.Do(ctx, http.MethodDelete, ix.path("_doc", id)+"?refresh=wait_for", nil)
-	if legacy.IsNotFound(err) {
+	if esclient.IsNotFound(err) {
 		return nil
 	}
 	return err
@@ -188,7 +188,7 @@ func (ix *index) Search(ctx context.Context, q search.Query) (search.Result, err
 		return search.Result{}, err
 	}
 	raw, err := ix.e.c.Do(ctx, http.MethodPost, ix.path("_search"), body)
-	if legacy.IsNotFound(err) {
+	if esclient.IsNotFound(err) {
 		return search.Result{}, nil // the index was never written: nothing matches
 	}
 	if err != nil {

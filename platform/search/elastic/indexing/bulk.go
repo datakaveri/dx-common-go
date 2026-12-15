@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
-	"github.com/datakaveri/dx-common-go/resilience"
+	"github.com/datakaveri/dx-common-go/internal/resilience"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
 )
 
 // BulkStats summarizes a bulk indexing call: how many documents succeeded,

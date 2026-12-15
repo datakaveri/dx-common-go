@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/indexing"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/indexing"
 )
 
 // CreateIndex creates an index with the given settings/mappings body (may be nil).

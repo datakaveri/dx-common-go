@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/query"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/query"
 )
 
 // IndexDoc stores doc under id (empty id lets Elasticsearch assign one) and

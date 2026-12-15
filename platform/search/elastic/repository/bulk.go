@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/indexing"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/indexing"
 )
 
 // BulkIndex indexes docs (id → document) via the bulk API with retry on

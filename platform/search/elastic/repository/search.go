@@ -14,8 +14,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/query"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/query"
 )
 
 // Hit is one search hit.

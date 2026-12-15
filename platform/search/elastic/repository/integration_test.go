@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/indexing"
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/mapping"
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/query"
-	dxerrors "github.com/datakaveri/dx-common-go/errors"
+	dxerrors "github.com/datakaveri/dx-common-go/internal/errors"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/indexing"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/mapping"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/query"
 )
 
 // testClient connects to a real Elasticsearch instance for integration tests.

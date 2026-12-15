@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
 )
 
 // MappingBuilder assembles an index-creation body — mappings (field types,

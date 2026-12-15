@@ -3,8 +3,8 @@ package repository
 import (
 	"context"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/query"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/query"
 )
 
 // SearchBuilder is the fluent entry point for searches — bool composition,

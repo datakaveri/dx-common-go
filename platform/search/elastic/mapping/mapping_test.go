@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/database/elasticsearch/client"
+	"github.com/datakaveri/dx-common-go/platform/search/elastic/client"
 )
 
 func newTestClient(t *testing.T, handler http.HandlerFunc) *client.Client {
