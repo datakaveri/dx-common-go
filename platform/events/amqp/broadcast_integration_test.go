@@ -134,7 +134,10 @@ func TestBroadcastQueueIsPrivateAndTemporary(t *testing.T) {
 		t.Fatal(err)
 	}
 	const queue = "contract-broadcast-topology.copy-1"
-	if err := bus.declareBroadcast(owner, bus.exchange, queue, []string{"##"}); err != nil {
+	if err := bus.prepareExchange(owner, bus.exchange); err != nil {
+		t.Fatal(err)
+	}
+	if err := declareBroadcast(owner, bus.exchange, queue, []string{"##"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -155,4 +158,60 @@ func TestBroadcastQueueIsPrivateAndTemporary(t *testing.T) {
 		err := exists()
 		return err != nil && strings.Contains(err.Error(), "NOT_FOUND")
 	})
+}
+
+// On a bus whose exchange belongs to someone else (SkipDeclare), a
+// subscription waits for the exchange instead of creating it, and never
+// redeclares it: the owner's exchange here is not durable, which a declare
+// by the subscriber (durable) would refuse with PRECONDITION_FAILED.
+func TestSubscribeLeavesAForeignExchangeAlone(t *testing.T) {
+	url := containers.RabbitMQURL(t)
+	for name, opts := range map[string][]events.SubscribeOption{
+		"group":     {events.Queue("contract-foreign-group")},
+		"broadcast": {events.Queue("contract-foreign-copy"), events.Broadcast()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			exchange := "contract-foreign-" + name
+			bus, err := Open(Config{URL: url, Exchange: exchange, SkipDeclare: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = bus.Close() })
+			var c counter
+			topic := events.NewTopic[revocation]("##").Raw()
+			if err := topic.Subscribe(bus, "contract", c.handle, opts...); err != nil {
+				t.Fatal(err)
+			}
+
+			admin, closeAdmin, err := bus.adminChannel()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeAdmin()
+			time.Sleep(time.Second) // the subscription's first setup attempt
+			if bus.Check(context.Background()) == nil {
+				t.Error("ready although its exchange does not exist")
+			}
+			check, closeCheck, err := bus.adminChannel()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := check.ExchangeDeclarePassive(exchange, "topic", false, false, false, false, nil); err == nil {
+				t.Error("the subscription created the exchange")
+			}
+			closeCheck()
+
+			// The owner creates it, with arguments of its own.
+			if err := admin.ExchangeDeclare(exchange, "topic", false, false, false, false, nil); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "the subscription once the exchange exists", func() bool {
+				return bus.Check(context.Background()) == nil
+			})
+			if err := topic.Publish(context.Background(), bus, revocation{AppID: "app-1"}); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "the message", func() bool { return len(c.received()) == 1 })
+		})
+	}
 }

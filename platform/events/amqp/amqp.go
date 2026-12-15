@@ -76,7 +76,9 @@ type Config struct {
 	ExchangeName string `mapstructure:"exchange_name"`
 	// SkipDeclare leaves the exchange alone: it belongs to someone else (the
 	// controlplane's "auditing" exchange), and declaring it with other
-	// arguments than its owner's would close the connection.
+	// arguments than its owner's would close the connection. Subscriptions
+	// to it check that it exists and never create it; until it does, they
+	// retry and Check reports them not ready.
 	SkipDeclare bool `mapstructure:"skip_declare"`
 	// ExchangeType defaults to "topic". Topic is what allows a consumer to
 	// bind a pattern ("policy.*") rather than enumerate every routing key.
@@ -269,10 +271,15 @@ func (b *Bus) SubscribeWith(sub events.Subscription, h events.Handler) error {
 		// Setup runs on every (re)connect, so the topology is re-declared
 		// after a broker restart that lost it. Declaration is idempotent.
 		Setup: func(ch *amqp091.Channel) error {
-			if sub.Broadcast {
-				return b.declareBroadcast(ch, exchange, queue, patterns)
+			if err := b.prepareExchange(ch, exchange); err != nil {
+				return err
 			}
-			if _, err := dxmq.DeclareQueueWithDLQ(ch, exchange, b.cfg.ExchangeType, queue, patterns[0], true); err != nil {
+			if sub.Broadcast {
+				return declareBroadcast(ch, exchange, queue, patterns)
+			}
+			// The exchange is ready (declared or checked) above, so only the
+			// queue and its dead-letter pair are declared here.
+			if _, err := dxmq.DeclareQueueWithDLQOnExchange(ch, exchange, queue, patterns[0], true); err != nil {
 				return err
 			}
 			for _, p := range patterns[1:] {
@@ -346,12 +353,27 @@ func (b *Bus) WaitConnected(ctx context.Context) error {
 	return nil
 }
 
-// declareBroadcast declares a broadcast subscriber's private queue and binds it
-// once per pattern. The exchange is declared as for any subscription.
-func (b *Bus) declareBroadcast(ch *amqp091.Channel, exchange, queue string, patterns []string) error {
+// prepareExchange makes sure a subscription's exchange exists. The bus's own
+// exchange under Config.SkipDeclare is someone else's: it is only checked (a
+// passive declare), so a missing one is a logged, retried setup failure, not
+// an exchange this service created and nobody publishes to. Any other
+// exchange is declared, as it always was.
+func (b *Bus) prepareExchange(ch *amqp091.Channel, exchange string) error {
+	if b.cfg.SkipDeclare && exchange == b.exchange {
+		if err := ch.ExchangeDeclarePassive(exchange, b.cfg.ExchangeType, true, false, false, false, nil); err != nil {
+			return fmt.Errorf("exchange %s (owned elsewhere) is not there: %w", exchange, err)
+		}
+		return nil
+	}
 	if err := ch.ExchangeDeclare(exchange, b.cfg.ExchangeType, true, false, false, false, nil); err != nil {
 		return fmt.Errorf("declare exchange %s: %w", exchange, err)
 	}
+	return nil
+}
+
+// declareBroadcast declares a broadcast subscriber's private queue and binds it
+// once per pattern, to an exchange prepareExchange has made ready.
+func declareBroadcast(ch *amqp091.Channel, exchange, queue string, patterns []string) error {
 	// durable=false, autoDelete=true, exclusive=true: the queue lives exactly
 	// as long as this connection, which is what makes it this copy's alone.
 	if _, err := ch.QueueDeclare(queue, false, true, true, false, nil); err != nil {
