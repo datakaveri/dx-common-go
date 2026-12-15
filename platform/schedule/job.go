@@ -6,7 +6,7 @@
 //	jobs := schedule.New(app.Logger)
 //	jobs.Register(schedule.Job{Name: "acl-expire-delegations", Every: time.Minute, Run: svc.Expire},
 //	    schedule.WithSingleton(app.Transactions()))
-//	app.Worker("jobs", jobs.Start)
+//	app.Go("jobs", jobs.Start)
 //
 // It is the home of the legacy scheduler package (roadmap Phase 4), which now
 // forwards here. Metric names (scheduler_runs_total, …) are unchanged.
