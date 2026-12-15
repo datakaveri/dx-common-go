@@ -77,6 +77,30 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
     the same chain (request id with the same header checks, request log, real IP, CORS, compression, recovery,
     timeout); `middleware.RequestIDFromCtx` is `httpx.RequestIDFrom`.
   - `middleware.Wrap` (gin adapter): no home; gin leaves the fleet with the SADx steps.
+- **The Redis home is `platform/cache`** (the legacy `cache` and `database/redis` packages stay until Phase 6). It
+  needed no new code, so a service step maps the old names; two services use them (dx-dataplane-ogc-go,
+  dx-gateway-go). `platform/cache/memory_parity_test.go` and `platform/cache/redis/parity_test.go` run old and new
+  side by side:
+  - `cache.Cache`, `cache.NewMemoryCache`, `database/redis.NewCache`: a `cache.Cache` from `bootstrap`
+    (`app.Cache()`, `stack: cache: redis` or `memory`), or one built with `cache.New` over `cache.NewMemory()` or
+    `rediscache.Open`.
+  - `cache.GetOrLoad(ctx, c, key, ttl, load)`: `cache.GetOrLoad(ctx, c.TTL(ttl), key, load)`. The same bytes under
+    the same key with the same expiry, so old and new pods share entries during a rolling deploy, and both serve from
+    the loader when Redis is down. `bootstrap`'s cache puts the service name in front of every key (see
+    `ExampleScope_Key`), so a service whose first step goes through `bootstrap` starts with an empty cache once.
+  - `database/redis.NewClient`, `Config`: `rediscache.Open`, `rediscache.Config`, with the same `addr`, `password`,
+    `db` and `pool_size` keys. Both check the connection when they start. `enable_tracing` goes: tracing is always
+    on, and records nothing until the service turns tracing on.
+  - `database/redis.Allow`: `rediscache.Store.Allow`. The store is a `platform/ratelimit.Store`, so
+    `ratelimit.New(store, policy)` takes it with no adapter. The same counter under the same key and the same
+    decisions; both refuse with an error when Redis is down. One fix: a counter that has no expiry (the legacy code
+    set it in a second step, which could be lost) now gets one, where the legacy code blocked that key for good. It
+    uses `EXPIRE … NX`, which needs Redis 7 or later; the legacy code did not.
+  - `Client.Underlying()`: `Store.Client()`, the named way out to the Redis driver for commands `platform/cache` does
+    not have (for example `SCAN`).
+  - Not carried over, because no service uses them: `CacheHelper`, `CacheKey`, `RedisCache`, and in
+    `database/redis` `SetJSON`, `GetJSON`, `GetOrSet`, `Delete`, `Exists`, `TTL`, `Increment` and `Mutex` (their
+    platform forms are the `Scope` methods `Set`, `Get`, `Delete`, `Exists` and `Lock`).
 - **Existing message contracts on the event bus** (owner decision 2026-12-14: wire format unchanged). `Topic.Raw()`
   publishes the payload alone, byte for byte what today's consumers read (dx-authz-go's `org.member.*` and `policy.*`
   messages); `Topic.To(destination)` publishes to another exchange, `To(events.Direct)` straight to the queue the
