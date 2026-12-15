@@ -1,4 +1,4 @@
-package authorization
+package dxaccess
 
 // DelegationScope is a system scope — the unit of authorization. Endpoints
 // require scopes; a principal's effective scope set is checked against them.

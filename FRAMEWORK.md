@@ -69,7 +69,7 @@ the low-level client.
 | `auth/resolver` | X-Subject-* identity headers → `DxUser` middleware |
 | `auth/fga` | OpenFGA REST client (`Check`, tuple writes) |
 | `auth/appid` | M2M app-credential gRPC + Keycloak token source |
-| `auth/authorization` | role/scope helpers |
+| `platform/profile/dxaccess` | DX role and delegation-scope names, `RoleSet`/`ScopeSet` (moved from `auth/authorization` on 2026-12-15; the old path forwards and keeps its deprecated middleware until Phase 6) |
 | `transport/headers` | signed `X-Subject-*` identity headers |
 | `platform/security/envelope`, `mtls`, `trust` | federated-deployment (SADx) crypto/trust |
 

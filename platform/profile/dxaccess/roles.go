@@ -1,4 +1,4 @@
-package authorization
+package dxaccess
 
 // DxRole is the string identifier of a platform role.
 type DxRole string

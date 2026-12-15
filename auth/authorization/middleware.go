@@ -13,6 +13,10 @@ import (
 // ForRoles returns a middleware that allows a request only when the authenticated
 // user holds at least one of the given roles. It must be placed after the JWT
 // middleware which populates the DxUser in context.
+//
+// Deprecated: gate the route with platform/http's Route.Roles, which the
+// router checks against the authenticated subject. No service calls this
+// function; it is removed in roadmap Phase 6.
 func ForRoles(roles ...DxRole) func(http.Handler) http.Handler {
 	required := NewRoleSet(roles...)
 	return func(next http.Handler) http.Handler {
@@ -43,6 +47,10 @@ func ForRoles(roles ...DxRole) func(http.Handler) http.Handler {
 // identified by the URL parameter entityIDParam (a chi route parameter name).
 //
 // A wildcard scope ("*") always grants access.
+//
+// Deprecated: no service calls this function, and the platform has no
+// per-entity scope middleware; a handler that needs one checks the subject's
+// scopes itself. It is removed in roadmap Phase 6.
 func ForScope(scope DelegationScope, entityIDParam string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +77,8 @@ func ForScope(scope DelegationScope, entityIDParam string) func(http.Handler) ht
 }
 
 // ForRolesGin is the gin equivalent of ForRoles.
+//
+// Deprecated: gin leaves the SDK in roadmap Phase 6; see ForRoles.
 func ForRolesGin(roles ...DxRole) gin.HandlerFunc {
 	required := NewRoleSet(roles...)
 	return func(c *gin.Context) {
@@ -94,6 +104,8 @@ func ForRolesGin(roles ...DxRole) gin.HandlerFunc {
 
 // ForScopeGin is the gin equivalent of ForScope. entityIDParam is a gin route
 // parameter name (registered as :entityIDParam in the route path).
+//
+// Deprecated: gin leaves the SDK in roadmap Phase 6; see ForScope.
 func ForScopeGin(scope DelegationScope, entityIDParam string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, ok := auth.UserFromCtx(c.Request.Context())

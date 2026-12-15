@@ -170,6 +170,12 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   calls. `ReadActions` and `ReadWriteActions` are copies at the old path (assigning to one there would not reach the
   new package; nobody does). User: dx-files-connect-api-go (`internal/service`), whose service step changes the
   import path only.
+- `platform/profile/dxaccess`: the DX role names (`RoleCosAdmin` = `"cos_admin"`, …), delegation-scope names
+  (`ScopeDataAccess` = `"data-access"`, …), `RoleSet`, `ScopeSet` and `AllSystemScopes`, moved from
+  `auth/authorization` without change (Phase 5, 2026-12-15). They sit on the DX-profile side because they are the
+  strings in DX tokens, a DX convention. `auth/authorization` forwards every name (aliases and the same typed
+  constants), so the strings a service puts in `Route.Roles` are unchanged. A new test pins the five role strings,
+  as one already pinned the scopes. Users: 10 services (29 files), whose steps change the import path only.
 - `filter.Spec.Alias(old, canonical)` and `Spec.Allow(names...)` (owner decision 2026-12-14: move list endpoints
   without breaking clients). `Alias` accepts an older parameter name for one the spec parses: the legacy list
   parser and the Java services name the end of a time range `endtime`, this package `endTime`, so
@@ -201,6 +207,12 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   dx-agent-runtime-go, which was not yet in the fleet check, passes a zap logger; it builds against `dev-next`
   again. A bare `executor.New(nil)` no longer compiles, because Go cannot tell which logger type `nil` is: write
   `executor.New(slog.Default())`, which is what `nil` meant (no service passes `nil`).
+
+### Deprecated
+
+- `auth/authorization.ForRoles`, `ForScope`, `ForRolesGin`, `ForScopeGin`: not carried to the platform. Routes are
+  gated with `platform/http`'s `Route.Roles`; no service calls these (checked on `dev` and `dev-next`). Removed in
+  Phase 6 with the rest of the legacy tree.
 
 ### Fixed
 
