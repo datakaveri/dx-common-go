@@ -26,6 +26,17 @@ type Subscription struct {
 	// Source is where the messages come from when it is not the bus's
 	// default (on RabbitMQ, the exchange). Empty: the bus's default.
 	Source string
+	// Broadcast gives this subscriber a private queue instead of the group's
+	// shared one, so every running copy of the service receives every
+	// message. Its name starts with QueueName, and the bus adds what tells
+	// the copies apart.
+	//
+	// The broker deletes a private queue when its subscriber disconnects, so
+	// a message published while a copy is down is not kept for it, and there
+	// is no dead-letter queue. Broadcast is for news every copy must hear at
+	// once, such as "drop this entry from your cache"; work that must be done
+	// once and survive a restart uses a group.
+	Broadcast bool
 }
 
 // QueueName is the durable queue the subscription consumes.
@@ -59,6 +70,11 @@ func Bind(patterns ...string) SubscribeOption {
 // From receives from the named source instead of the bus's default (on
 // RabbitMQ, the exchange).
 func From(source string) SubscribeOption { return func(s *Subscription) { s.Source = source } }
+
+// Broadcast delivers every message to every running copy of the service, each
+// on a private queue that goes away with it (see Subscription.Broadcast).
+// With Queue, the name given starts each copy's queue name.
+func Broadcast() SubscribeOption { return func(s *Subscription) { s.Broadcast = true } }
 
 // SubscriberWith is a Bus that honours SubscribeOptions. Both of the SDK's
 // buses implement it; Bus itself stays as it is so a hand-written bus keeps

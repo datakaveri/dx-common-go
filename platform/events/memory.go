@@ -97,11 +97,17 @@ func (m *Memory) Subscribe(topic, group string, h Handler) error {
 
 // SubscribeWith registers a handler for a subscription with options: its
 // queue decides which handlers share the work, its bindings which topics
-// reach it (with the topic-exchange wildcard rules).
+// reach it (with the topic-exchange wildcard rules). A broadcast
+// subscription gets a queue of its own, so it receives every message even
+// when another handler subscribed with the same group and queue.
 func (m *Memory) SubscribeWith(s Subscription, h Handler) error {
+	queue := s.QueueName()
+	if s.Broadcast {
+		queue += "." + newID()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.subs = append(m.subs, subscription{queue: s.QueueName(), patterns: s.Patterns(), h: h})
+	m.subs = append(m.subs, subscription{queue: queue, patterns: s.Patterns(), h: h})
 	return nil
 }
 

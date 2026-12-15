@@ -45,9 +45,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	amqp091 "github.com/rabbitmq/amqp091-go"
 	"go.uber.org/zap"
 
@@ -224,7 +226,13 @@ func (b *Bus) Subscribe(topic, group string, h events.Handler) error {
 
 // SubscribeWith is Subscribe with the subscription's options: a named queue
 // (an existing one keeps the messages already in it), several binding
-// patterns, and a source exchange other than the bus's.
+// patterns, a source exchange other than the bus's, and broadcast.
+//
+// A broadcast subscription consumes a private queue instead: not durable,
+// exclusive to this connection and deleted by the broker when it closes,
+// named by broadcastQueue. It has no dead-letter queue, because the queue
+// itself does not outlive the subscriber; a message its handler keeps
+// failing is logged and, after MaxAttempts, dropped.
 //
 // The topology is declared the way Subscribe declares it — a durable queue
 // with a dead-letter queue "<queue>.dlq", bound to the exchange once per
@@ -241,6 +249,11 @@ func (b *Bus) SubscribeWith(sub events.Subscription, h events.Handler) error {
 
 	topic, group := sub.Topic, sub.Group
 	queue := sub.QueueName()
+	if sub.Broadcast {
+		// Named once, here: on a reconnect Setup declares the same name again,
+		// so the logs and the broker's view keep one name per subscriber.
+		queue = broadcastQueue(queue)
+	}
 	exchange := b.exchange
 	if sub.Source != "" {
 		exchange = sub.Source
@@ -256,6 +269,9 @@ func (b *Bus) SubscribeWith(sub events.Subscription, h events.Handler) error {
 		// Setup runs on every (re)connect, so the topology is re-declared
 		// after a broker restart that lost it. Declaration is idempotent.
 		Setup: func(ch *amqp091.Channel) error {
+			if sub.Broadcast {
+				return b.declareBroadcast(ch, exchange, queue, patterns)
+			}
 			if _, err := dxmq.DeclareQueueWithDLQ(ch, exchange, b.cfg.ExchangeType, queue, patterns[0], true); err != nil {
 				return err
 			}
@@ -328,6 +344,37 @@ func (b *Bus) WaitConnected(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// declareBroadcast declares a broadcast subscriber's private queue and binds it
+// once per pattern. The exchange is declared as for any subscription.
+func (b *Bus) declareBroadcast(ch *amqp091.Channel, exchange, queue string, patterns []string) error {
+	if err := ch.ExchangeDeclare(exchange, b.cfg.ExchangeType, true, false, false, false, nil); err != nil {
+		return fmt.Errorf("declare exchange %s: %w", exchange, err)
+	}
+	// durable=false, autoDelete=true, exclusive=true: the queue lives exactly
+	// as long as this connection, which is what makes it this copy's alone.
+	if _, err := ch.QueueDeclare(queue, false, true, true, false, nil); err != nil {
+		return fmt.Errorf("declare queue %s: %w", queue, err)
+	}
+	for _, p := range patterns {
+		if err := ch.QueueBind(queue, p, exchange, false, nil); err != nil {
+			return fmt.Errorf("bind %s to %s with %q: %w", queue, exchange, p, err)
+		}
+	}
+	return nil
+}
+
+// broadcastQueue names one subscriber's private queue: base, the host name and
+// a random part. The host name tells an operator looking at the broker which
+// copy of the service a queue belongs to; the random part keeps apart two
+// copies on one host, and a restarted copy from the queue of its previous
+// run that the broker has not yet removed. It is the shape the appid
+// revocation listener has always used, so operators see the same queue names
+// when it moves onto the bus.
+func broadcastQueue(base string) string {
+	host, _ := os.Hostname()
+	return base + "." + host + "." + uuid.NewString()
 }
 
 // queueName is the durable queue for a subscription.
