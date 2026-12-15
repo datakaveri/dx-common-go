@@ -1,4 +1,4 @@
-package appid
+package dxappid
 
 import (
 	"encoding/base64"
@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/datakaveri/dx-common-go/auth"
-	dxerrors "github.com/datakaveri/dx-common-go/errors"
+	"github.com/datakaveri/dx-common-go/internal/auth"
+	dxerrors "github.com/datakaveri/dx-common-go/internal/errors"
 )
 
 // Middleware returns middleware that authenticates machine clients sending

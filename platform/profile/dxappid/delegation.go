@@ -1,4 +1,4 @@
-package appid
+package dxappid
 
 import (
 	"context"
@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/auth"
-	dxerrors "github.com/datakaveri/dx-common-go/errors"
+	"github.com/datakaveri/dx-common-go/internal/auth"
+	dxerrors "github.com/datakaveri/dx-common-go/internal/errors"
 )
 
 // User-to-user delegation the Java way — dx-common AuthenticationHandler
