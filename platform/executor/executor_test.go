@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/datakaveri/dx-common-go/platform/executor"
+	"github.com/datakaveri/dx-common-go/platform/observability/log/logtest"
 )
 
 // ROADMAP P0-12 acceptance criterion: "shutdown drains or cancels every
@@ -132,6 +133,34 @@ func TestPanicInATaskDoesNotKillTheProcess(t *testing.T) {
 		t.Errorf("InFlight = %d after a panicking task, want 0 — a panic that skips the "+
 			"bookkeeping makes Shutdown hang forever", n)
 	}
+}
+
+// TestPanicIsLoggedBeforeShutdownReturns: the line saying why a task died must
+// be written before the task counts as finished. Otherwise Shutdown returns,
+// the process exits, and the line is lost.
+func TestPanicIsLoggedBeforeShutdownReturns(t *testing.T) {
+	log, rec := logtest.New(t)
+	e := executor.New(log)
+
+	if err := e.Go("panicky", func(context.Context) { panic("boom") }); err != nil {
+		t.Fatalf("Go: %v", err)
+	}
+	if err := e.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if !panicLogged(rec, "panicky") {
+		t.Errorf("Shutdown returned before the panic was logged; lines: %v", rec.Lines())
+	}
+}
+
+// panicLogged reports whether rec holds the executor's panic line for task.
+func panicLogged(rec *logtest.Recorder, task string) bool {
+	for _, line := range rec.Entries() {
+		if line.Message == "panic in background task" && line.Str("task") == task {
+			return true
+		}
+	}
+	return false
 }
 
 // TestConcurrentGoAndShutdown is the race the WaitGroup bookkeeping exists for:

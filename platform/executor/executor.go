@@ -130,17 +130,21 @@ func (e *Executor) spawn(name string, fn func(context.Context)) error {
 	taskCtx := dxlog.With(e.ctx, slog.String("task", name))
 	go func() {
 		defer func() {
-			e.mu.Lock()
-			e.inFlight--
-			e.mu.Unlock()
-			e.wg.Done()
 			// Recover INSIDE this goroutine. A panic here would otherwise take
 			// the whole process down, turning one malformed tool response into
 			// an outage for every session on the replica.
+			//
+			// Log BEFORE wg.Done: once the task counts as finished, Shutdown
+			// may return and the process exit, and the line saying why the
+			// task died would be lost.
 			if r := recover(); r != nil {
 				e.log.ErrorContext(taskCtx, "panic in background task",
 					slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
 			}
+			e.mu.Lock()
+			e.inFlight--
+			e.mu.Unlock()
+			e.wg.Done()
 		}()
 		fn(taskCtx)
 	}()
