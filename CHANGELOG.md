@@ -48,6 +48,16 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
     them.
   `auth/fga/parity_test.go` pins old and new together: the same fields and tags, and both clients sending the same
   request and reading the same decision for eight kinds of answer.
+- **`platform/search/elastic/{client,query,repository,mapping,indexing}`, the home for the Elasticsearch packages**
+  (owner's choices, 2026-12-15). They are for what `platform/search`'s engine-neutral `Query` cannot say
+  (aggregations, geo filters, fuzzy matching, script updates, deep paging); start with `platform/search`. The code
+  moved unchanged from `database/elasticsearch/*` (and the client from `internal/`). The old paths forward to it
+  (generated aliases, so old and new values are the same types) until Phase 6. Two differences:
+  - `client.Config.Logger` is a `*slog.Logger` (was `*zap.Logger`), at the old path too, since that `Config` is an
+    alias. A struct field cannot take either logger type; no service sets it. Request lines now carry the
+    request's context (request id, trace).
+  - `indexing.Worker` stays at the old path only. Run a periodic sync as a `platform/schedule` Job, which adds
+    metrics, tracing and singleton runs.
 - **Existing message contracts on the event bus** (owner decision 2026-12-14: wire format unchanged). `Topic.Raw()`
   publishes the payload alone, byte for byte what today's consumers read (dx-authz-go's `org.member.*` and `policy.*`
   messages); `Topic.To(destination)` publishes to another exchange, `To(events.Direct)` straight to the queue the
