@@ -75,6 +75,7 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 				ID:               sub,
 				Email:            claims.Email,
 				Name:             claims.Name,
+				Issuer:           claims.Issuer,
 				Roles:            claims.AllRoles(),
 				OrganisationID:   claims.OrganisationID,
 				OrganisationName: claims.OrganisationName,

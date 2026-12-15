@@ -16,6 +16,10 @@ type DxUser struct {
 	Email string
 	// Name is the user's display name.
 	Name string
+	// Issuer is the iss claim of the token the caller sent. Empty for an
+	// application credential and for a resolved delegation, where the identity
+	// is not the token's.
+	Issuer string
 	// Roles is the flat list of realm roles assigned to the user.
 	// Using []string avoids an import cycle with the authorization sub-package.
 	Roles []string

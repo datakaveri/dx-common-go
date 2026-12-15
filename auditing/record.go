@@ -178,6 +178,7 @@ func BaseRecord(user auth.DxUser, originServer, api, method, ip, userAgent, requ
 // AuditLogHelper.createBaseAudit does.
 func (r *Record) fillIdentity(user auth.DxUser) {
 	r.UserName = user.Name
+	r.Issuer = user.Issuer
 	r.Role = EffectiveRole(user.Roles)
 	// Java parses these with parseUUID — only forward well-formed UUIDs.
 	if _, err := uuid.Parse(user.ID); err == nil {

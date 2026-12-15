@@ -31,6 +31,7 @@ const (
 	CatalogueService_GetItemAccessInfo_FullMethodName = "/dx.catalogue.v1.CatalogueService/GetItemAccessInfo"
 	CatalogueService_GetItemWithAccess_FullMethodName = "/dx.catalogue.v1.CatalogueService/GetItemWithAccess"
 	CatalogueService_TransferOwnership_FullMethodName = "/dx.catalogue.v1.CatalogueService/TransferOwnership"
+	CatalogueService_CountUse_FullMethodName          = "/dx.catalogue.v1.CatalogueService/CountUse"
 )
 
 // CatalogueServiceClient is the client API for CatalogueService service.
@@ -79,6 +80,14 @@ type CatalogueServiceClient interface {
 	// effect as POST /iudx/v2/cat/item/transfer-ownership. Served only to the
 	// workloads the catalogue lists as transfer callers.
 	TransferOwnership(ctx context.Context, in *TransferOwnershipRequest, opts ...grpc.CallOption) (*TransferOwnershipResponse, error)
+	// CountUse adds one to an item's views or downloads (metrics.views,
+	// metrics.downloads): dx-audit-go calls it once per stored audit row of that
+	// use. Not idempotent. Served only to the workloads the catalogue lists as
+	// use counters.
+	//
+	// Errors: INVALID_ARGUMENT (item_id not a UUID, use unspecified),
+	//         NOT_FOUND (no such item), UNAUTHENTICATED, PERMISSION_DENIED.
+	CountUse(ctx context.Context, in *CountUseRequest, opts ...grpc.CallOption) (*CountUseResponse, error)
 }
 
 type catalogueServiceClient struct {
@@ -123,6 +132,16 @@ func (c *catalogueServiceClient) TransferOwnership(ctx context.Context, in *Tran
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(TransferOwnershipResponse)
 	err := c.cc.Invoke(ctx, CatalogueService_TransferOwnership_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *catalogueServiceClient) CountUse(ctx context.Context, in *CountUseRequest, opts ...grpc.CallOption) (*CountUseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CountUseResponse)
+	err := c.cc.Invoke(ctx, CatalogueService_CountUse_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +194,14 @@ type CatalogueServiceServer interface {
 	// effect as POST /iudx/v2/cat/item/transfer-ownership. Served only to the
 	// workloads the catalogue lists as transfer callers.
 	TransferOwnership(context.Context, *TransferOwnershipRequest) (*TransferOwnershipResponse, error)
+	// CountUse adds one to an item's views or downloads (metrics.views,
+	// metrics.downloads): dx-audit-go calls it once per stored audit row of that
+	// use. Not idempotent. Served only to the workloads the catalogue lists as
+	// use counters.
+	//
+	// Errors: INVALID_ARGUMENT (item_id not a UUID, use unspecified),
+	//         NOT_FOUND (no such item), UNAUTHENTICATED, PERMISSION_DENIED.
+	CountUse(context.Context, *CountUseRequest) (*CountUseResponse, error)
 	mustEmbedUnimplementedCatalogueServiceServer()
 }
 
@@ -196,6 +223,9 @@ func (UnimplementedCatalogueServiceServer) GetItemWithAccess(context.Context, *G
 }
 func (UnimplementedCatalogueServiceServer) TransferOwnership(context.Context, *TransferOwnershipRequest) (*TransferOwnershipResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method TransferOwnership not implemented")
+}
+func (UnimplementedCatalogueServiceServer) CountUse(context.Context, *CountUseRequest) (*CountUseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CountUse not implemented")
 }
 func (UnimplementedCatalogueServiceServer) mustEmbedUnimplementedCatalogueServiceServer() {}
 func (UnimplementedCatalogueServiceServer) testEmbeddedByValue()                          {}
@@ -290,6 +320,24 @@ func _CatalogueService_TransferOwnership_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CatalogueService_CountUse_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CountUseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CatalogueServiceServer).CountUse(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CatalogueService_CountUse_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CatalogueServiceServer).CountUse(ctx, req.(*CountUseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CatalogueService_ServiceDesc is the grpc.ServiceDesc for CatalogueService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -312,6 +360,10 @@ var CatalogueService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "TransferOwnership",
 			Handler:    _CatalogueService_TransferOwnership_Handler,
+		},
+		{
+			MethodName: "CountUse",
+			Handler:    _CatalogueService_CountUse_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

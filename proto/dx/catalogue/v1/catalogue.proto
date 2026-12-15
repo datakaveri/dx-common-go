@@ -56,6 +56,15 @@ service CatalogueService {
   // effect as POST /iudx/v2/cat/item/transfer-ownership. Served only to the
   // workloads the catalogue lists as transfer callers.
   rpc TransferOwnership(TransferOwnershipRequest) returns (TransferOwnershipResponse);
+
+  // CountUse adds one to an item's views or downloads (metrics.views,
+  // metrics.downloads): dx-audit-go calls it once per stored audit row of that
+  // use. Not idempotent. Served only to the workloads the catalogue lists as
+  // use counters.
+  //
+  // Errors: INVALID_ARGUMENT (item_id not a UUID, use unspecified),
+  //         NOT_FOUND (no such item), UNAUTHENTICATED, PERMISSION_DENIED.
+  rpc CountUse(CountUseRequest) returns (CountUseResponse);
 }
 
 message GetItemRequest {
@@ -142,3 +151,18 @@ message TransferOwnershipResponse {
   // How many items moved.
   int32 updated = 1;
 }
+
+// Use is what was done with an item.
+enum Use {
+  USE_UNSPECIFIED = 0;
+  USE_VIEW = 1;
+  USE_DOWNLOAD = 2;
+}
+
+message CountUseRequest {
+  // Item id (UUID).
+  string item_id = 1;
+  Use use = 2;
+}
+
+message CountUseResponse {}
