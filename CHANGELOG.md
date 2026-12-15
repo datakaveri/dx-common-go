@@ -161,6 +161,10 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   refused rather than forwarded without its delegation.
 - `platform/security/mtls` and `platform/security/trust`: the legacy `mtls` and `trust` packages, moved; the old
   paths forward.
+- `platform/security/envelope`: the legacy `crypto/envelope` package (encrypt-then-sign on P-256), moved without
+  change (Phase 5, 2026-12-15); `crypto/envelope` forwards. Same token format, so a token sealed through either path
+  opens through the other. Users: dx-officer-app-backend-go (`internal/sealer`), dx-sadx-adaptor-go (`internal/dpoe`);
+  their service steps change the import path only.
 - `filter.Spec.Alias(old, canonical)` and `Spec.Allow(names...)` (owner decision 2026-12-14: move list endpoints
   without breaking clients). `Alias` accepts an older parameter name for one the spec parses: the legacy list
   parser and the Java services name the end of a time range `endtime`, this package `endTime`, so

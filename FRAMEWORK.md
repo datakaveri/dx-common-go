@@ -59,7 +59,9 @@ the low-level client.
 | `rabbitmq` | reconnecting client, confirmed `ReliablePublisher`, `ConsumerRunner` + DLQ |
 | `outbox` | Postgres transactional outbox (`PGStore` + `Dispatcher`) |
 
-### Auth & identity (`auth/*`, `transport/headers`, `crypto/envelope`, `mtls`, `trust`)
+### Auth & identity (`auth/*`, `transport/headers`, `platform/security/envelope`, `mtls`, `trust`)
+`crypto/envelope` moved to `platform/security/envelope` on 2026-12-15; the old path forwards there until Phase 6.
+
 | Package | Purpose |
 |---|---|
 | `auth` | `DxUser` + context helpers |
@@ -69,7 +71,7 @@ the low-level client.
 | `auth/appid` | M2M app-credential gRPC + Keycloak token source |
 | `auth/authorization` | role/scope helpers |
 | `transport/headers` | signed `X-Subject-*` identity headers |
-| `crypto/envelope`, `mtls`, `trust` | federated-deployment (SADx) crypto/trust |
+| `platform/security/envelope`, `mtls`, `trust` | federated-deployment (SADx) crypto/trust |
 
 ### Cross-cutting
 | Package | Purpose |
