@@ -182,6 +182,10 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   headers the legacy `headers.Project` writes), `platform/audit` records fill `issuer`, and
   `audit.Record.SetAsset(item)` fills the asset fields from a catalogue item (same code and mapping as
   `auditing.Record.SetAsset`; parity-tested). `transport/headers` forwards the two new header names.
+- `events.Broadcast()` (`Subscription.Broadcast`): every running copy of a service receives every message, each on a
+  private queue (on RabbitMQ: not durable, exclusive, deleted with its connection, named `<queue>.<host>.<uuid>`; no
+  dead-letter queue). For news every copy must act on, such as dropping a revoked credential from its cache. The
+  in-memory bus gives each broadcast subscription its own delivery. Tested on a real RabbitMQ.
 - `filter.Spec.Alias(old, canonical)` and `Spec.Allow(names...)` (owner decision 2026-12-14: move list endpoints
   without breaking clients). `Alias` accepts an older parameter name for one the spec parses: the legacy list
   parser and the Java services name the end of a time range `endtime`, this package `endTime`, so
@@ -222,6 +226,9 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 
 ### Fixed
 
+- `platform/events/amqp`: a subscription on a bus with `SkipDeclare` no longer declares the exchange; it checks that
+  it exists and waits for it (not ready until then), as the option's doc always said. Nobody subscribed on such a bus
+  before, so nothing changes for existing services.
 - `executor`: a task's panic is logged before the task counts as finished. Before, `Shutdown` could return, and
   the process exit, before the line saying why the task died was written.
 
