@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
 
-	"github.com/datakaveri/dx-common-go/resilience"
+	"github.com/datakaveri/dx-common-go/internal/resilience"
 )
 
 const (
