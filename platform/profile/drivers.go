@@ -176,10 +176,13 @@ var (
 			if err != nil {
 				return nil, fmt.Errorf("workload_verifier: %w", err)
 			}
-			auth := middleware.Resolve(middleware.AuthConfig{
+			resolve := middleware.AuthConfig{
 				TrustSubjectHeaders: cfg.TrustSubjectHeaders, JWT: jwt, Workload: verifier,
-			})
-			u := &stack.Unit{Value: &DXAuth{authenticate: auth, verifier: verifier}}
+			}
+			auth := middleware.Resolve(resolve)
+			resolve.Mode = middleware.Optional
+			optional := middleware.Resolve(resolve)
+			u := &stack.Unit{Value: &DXAuth{authenticate: auth, optional: optional, verifier: verifier}}
 			if verifier != nil {
 				u.Close = func(context.Context) error { return verifier.Close() }
 			}
@@ -264,6 +267,7 @@ type dxAuthConfig struct {
 // are safe on nil.
 type DXAuth struct {
 	authenticate stack.Authenticator
+	optional     stack.Authenticator
 	verifier     *workload.Verifier
 }
 
@@ -273,6 +277,22 @@ func (a *DXAuth) Authenticator() stack.Authenticator {
 		return nil
 	}
 	return a.authenticate
+}
+
+// OptionalAuthenticator is the same check from the same settings, in
+// optional mode (middleware.Optional): a request that carries no credential
+// at all goes on with no caller, while one whose credential is present but
+// invalid is still refused. It is for a service whose callers are other
+// services asking about someone named in the request rather than acting for
+// a user, such as a decision point. With a workload verifier the workload
+// gate inside still refuses a call that has no valid workload credential.
+// Use it in RouterSpec.Auth together with AllowAnonymous, or the router's
+// route gate refuses the callers it lets through.
+func (a *DXAuth) OptionalAuthenticator() stack.Authenticator {
+	if a == nil {
+		return nil
+	}
+	return a.optional
 }
 
 // Workload is the verifier of calling services, or nil when
