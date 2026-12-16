@@ -187,6 +187,9 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   reaches the store at an address its users cannot. Empty keeps today's URLs. Same key and behaviour as the older
   `storage/s3` package, which gained it on `dev`. The PEP client's operation stamp from the same commit arrived in
   `platform/authz/client` with the merge.
+- `openapi.DefineStringFormat(name, pattern)` (`platform/http/openapi`): request checking enforces `format: <name>` on
+  strings. A format the OpenAPI standard does not define (such as `uuid`) is otherwise not checked. Process-wide;
+  define before serving. For dx-registry-go, which registered `uuid` on kin-openapi itself.
 - `events.Broadcast()` (`Subscription.Broadcast`): every running copy of a service receives every message, each on a
   private queue (on RabbitMQ: not durable, exclusive, deleted with its connection, named `<queue>.<host>.<uuid>`; no
   dead-letter queue). For news every copy must act on, such as dropping a revoked credential from its cache. The
