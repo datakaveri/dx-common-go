@@ -190,6 +190,12 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 - `openapi.DefineStringFormat(name, pattern)` (`platform/http/openapi`): request checking enforces `format: <name>` on
   strings. A format the OpenAPI standard does not define (such as `uuid`) is otherwise not checked. Process-wide;
   define before serving. For dx-registry-go, which registered `uuid` on kin-openapi itself.
+- `platform/events/amqp/queue`: RabbitMQ for a service that owns its queue, with no driver type in its API.
+  `NewConsumer` (an ordered `Topology` of `Exchange`, `Queue(name, DeadLetterTo(x))` and `Bind`, declared on every
+  connect; nil declares nothing), a `Handler` that receives a `Delivery` (body, message id, type, headers as decoded)
+  and returns `Ack`, `Requeue` or `DeadLetter`, `NewPublisher` with message id, type and headers, slog loggers, and
+  `Broker` (the `databroker` block). The legacy runner and publisher underneath, unchanged. For dx-notification-go,
+  whose queue names and retry headers are an existing contract `events.Bus` would change. Tested on a real RabbitMQ.
 - `events.Broadcast()` (`Subscription.Broadcast`): every running copy of a service receives every message, each on a
   private queue (on RabbitMQ: not durable, exclusive, deleted with its connection, named `<queue>.<host>.<uuid>`; no
   dead-letter queue). For news every copy must act on, such as dropping a revoked credential from its cache. The
