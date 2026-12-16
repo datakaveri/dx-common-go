@@ -17,6 +17,30 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 
 ### Added
 
+- **Delegated callers on the platform side** (owner's choice (a), 2026-12-16), so a service that stores or forwards
+  its caller's delegation can leave the legacy `auth` and `transport/headers` packages:
+  - `identity.Delegation` gains `Delegator` (a delegation token's `did`), `Agent` (`act.sub`) and `Delegatee` (the
+    caller of a resolved `did` delegation, Java `delegatee_sub`), each as the credential stated it, whatever `Kind`
+    and `Actor` say. `Kind` and `Actor` name one mechanism per request, so a credential carrying several (a `did`
+    with an agent's `act`, say) used to lose the rest, and a `KindUser` `Actor` could not say whether it was a
+    delegatee or a delegator. `middleware.SubjectFrom` fills them; every field the Subject already had keeps the
+    value it had for every input.
+  - `platform/grpc.ForwardSubject(ctx, subject)` and `httpx.ForwardSubject(req, subject)` pass the caller on as it
+    arrived, delegation included, in exactly the headers (metadata) the legacy `headers.Project` (+ `Apply`) sends
+    for the same caller, so the receiving service cannot tell which path the sender is on. They refuse what
+    `Project` refuses, and a delegation the resolver could not have produced (`Kind`/`Actor` set by hand without the
+    claim they name), since part of it would not travel. `WithSubject` is unchanged and still refuses a delegated
+    subject. Users: dx-subscription-go (gRPC, to the catalogue) now; dx-gateway-go and dx-catalogue-go (HTTP,
+    `headers.Project(user)` + `Apply` today) at their service steps.
+  - Proof: `internal/auth/subjectmap/parity` runs every combination of the legacy caller's 13 fields (124,416
+    callers, including equal ids and the commas `Project` refuses): the Subject's existing fields equal the previous
+    `SubjectFrom`'s, the Subject converted back equals the legacy caller, and both forwarders' output equals
+    `Project`'s byte for byte. The one input not carried: a grant id (`delegation_id`, `X-Delegation-Id`) with no
+    delegator, agent, app, delegatee or scope. The Subject has no delegation to hold it in (making one would change
+    `IsDelegated`), so the forwarders do not send it; the test names that case.
+  - The conversion between the legacy and platform callers now lives in `internal/auth/subjectmap` (both
+    directions), moved unchanged from `middleware.SubjectFrom`.
+
 - **`platform/http/openapi`, the home for OpenAPI** (replaces the legacy `openapi` package, which stays until Phase
   6). `Load`/`LoadFile` give a `*Document`; `RouterSpec{OpenAPI: doc.Mount(openapi.FromConfig(cfg.OpenAPI))}` makes
   the router serve it at `DocsPath` (`/openapi.json`, plus the Swagger UI page with `swagger_ui_enabled`) and check
