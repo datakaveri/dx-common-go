@@ -91,14 +91,19 @@ func Exchange(name, kind string) Declaration {
 	return Declaration{kind: "exchange", name: name, typ: kind}
 }
 
-// QueueOption adds an argument to a declared queue.
-type QueueOption func(amqp091.Table)
+// QueueOption adds an argument to a declared queue. It is a value, not a
+// function over the driver's argument table, so no driver type is part of
+// this package's API.
+type QueueOption struct {
+	key   string
+	value any
+}
 
 // DeadLetterTo sets the queue's dead-letter exchange
 // (x-dead-letter-exchange): a message the consumer dead-letters, or that
 // expires, is sent there.
 func DeadLetterTo(exchange string) QueueOption {
-	return func(t amqp091.Table) { t["x-dead-letter-exchange"] = exchange }
+	return QueueOption{key: "x-dead-letter-exchange", value: exchange}
 }
 
 // Queue declares a durable queue.
@@ -107,7 +112,7 @@ func Queue(name string, opts ...QueueOption) Declaration {
 	if len(opts) > 0 {
 		args = amqp091.Table{}
 		for _, o := range opts {
-			o(args)
+			args[o.key] = o.value
 		}
 	}
 	return Declaration{kind: "queue", name: name, args: args}
