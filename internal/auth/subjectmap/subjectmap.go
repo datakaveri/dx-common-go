@@ -65,6 +65,12 @@ func FromUser(u auth.DxUser) (identity.Subject, bool) {
 			GrantID: u.DelegationID, Kind: identity.KindApp, Scopes: scopesOf(u),
 		}
 	}
+	// The switch picks the one mechanism Kind and Actor name; every claim
+	// the credential carried is kept as well, so none is lost when the
+	// request names more than one (identity.Delegation explains why).
+	if d := sub.Delegation; d != nil {
+		d.Delegator, d.Agent, d.Delegatee = u.DelegatorID, u.AgentSubject, u.DelegateeID
+	}
 	return sub, true
 }
 
