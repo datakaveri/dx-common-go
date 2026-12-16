@@ -182,6 +182,11 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   headers the legacy `headers.Project` writes), `platform/audit` records fill `issuer`, and
   `audit.Record.SetAsset(item)` fills the asset fields from a catalogue item (same code and mapping as
   `auditing.Record.SetAsset`; parity-tested). `transport/headers` forwards the two new header names.
+- From `dev` (5e5b0ad, synced 2026-12-16), carried to the platform: `platform/storage/s3.Config.PublicEndpoint`
+  (key `public_endpoint`, also under `stack:` `minio:`/`s3:`), the address presigned URLs name when the service
+  reaches the store at an address its users cannot. Empty keeps today's URLs. Same key and behaviour as the older
+  `storage/s3` package, which gained it on `dev`. The PEP client's operation stamp from the same commit arrived in
+  `platform/authz/client` with the merge.
 - `events.Broadcast()` (`Subscription.Broadcast`): every running copy of a service receives every message, each on a
   private queue (on RabbitMQ: not durable, exclusive, deleted with its connection, named `<queue>.<host>.<uuid>`; no
   dead-letter queue). For news every copy must act on, such as dropping a revoked credential from its cache. The

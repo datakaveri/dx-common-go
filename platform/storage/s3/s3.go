@@ -41,6 +41,12 @@ type Config struct {
 	// ForcePathStyle addresses the bucket as a path ("host/bucket/key")
 	// instead of a sub-domain. MinIO needs it.
 	ForcePathStyle bool `mapstructure:"force_path_style"`
+	// PublicEndpoint is the address presigned URLs name, for a service that
+	// reaches the store at an address its users cannot (an in-cluster
+	// http://minio:9000 behind a browser-facing host). Empty: presigned URLs
+	// use Endpoint. The signature covers the host, so the URL must name the
+	// address the client will call. Same key as the older storage/s3 package.
+	PublicEndpoint string `mapstructure:"public_endpoint"`
 }
 
 // Store implements storage.Store over an S3-compatible backend.
@@ -61,6 +67,7 @@ func Open(cfg Config) (*Store, error) {
 		Endpoint: cfg.Endpoint, Region: cfg.Region,
 		AccessKeyID: cfg.AccessKeyID, SecretAccessKey: cfg.SecretAccessKey,
 		Bucket: cfg.Bucket, UseSSL: cfg.UseSSL, ForcePathStyle: cfg.ForcePathStyle,
+		PublicEndpoint: cfg.PublicEndpoint,
 	})
 	if err != nil {
 		return nil, err

@@ -26,8 +26,8 @@ import (
 
 var (
 	// MinIO is object storage on MinIO. Block `minio:` (endpoint, bucket,
-	// access_key_id, secret_access_key, use_ssl); bucket is required and must
-	// exist.
+	// access_key_id, secret_access_key, use_ssl, public_endpoint); bucket is
+	// required and must exist.
 	MinIO = s3Driver("minio", "MinIO", map[string]any{"endpoint": "localhost:9000", "force_path_style": true})
 
 	// S3 is object storage on Amazon S3. Block `s3:` (region, bucket,
