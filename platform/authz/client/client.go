@@ -190,6 +190,17 @@ func (c *Client) stampPEP(req *decision.EvaluationRequest) {
 	if req.Context.DX.PEP == nil {
 		req.Context.DX.PEP = &decision.PEPInfo{ID: c.cfg.PEPID, Capabilities: c.cfg.Capabilities}
 	}
+	// A dx context must name its operation (decision.Validate): stamping one
+	// without it made the PDP refuse every call from a PEP that set PEPID and
+	// used a helper such as AuthorizeUserOnResource, which knows no manifest
+	// operation. Name this PEP and the action; an operation the PDP has no
+	// profile for resolves to its default, so the decision is unchanged.
+	if req.Context.DX.Operation.ID == "" {
+		if req.Context.DX.Operation.Service == "" {
+			req.Context.DX.Operation.Service = c.cfg.PEPID
+		}
+		req.Context.DX.Operation.ID = req.Action.Name
+	}
 }
 
 // unsupportedObligations gathers required obligations across all entitlements

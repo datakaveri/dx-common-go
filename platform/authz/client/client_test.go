@@ -128,6 +128,37 @@ func TestAuthorizeStampsPEPCapabilities(t *testing.T) {
 	}
 }
 
+// Whatever the client stamps must pass the PDP's own validation: a dx context
+// without operation.id was a 400 for every AuthorizeUserOnResource call from a
+// PEP that set PEPID (files-connect's ownership check on uploads). A caller's
+// own operation is left alone.
+func TestStampedRequestPassesPDPValidation(t *testing.T) {
+	c, seen := cannedPDP(t, func(r decision.EvaluationRequest) (int, *decision.EvaluationResponse) {
+		if err := r.Validate(); err != nil {
+			t.Errorf("stamped request fails PDP validation: %v", err)
+			return 400, nil
+		}
+		return 200, decision.Allow("e1", decision.ProfileRelationship)
+	})
+	if _, err := c.AuthorizeUserOnResource(context.Background(), "u1", "own", "resource", "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if op := (*seen)[0].Context.DX.Operation; op.Service != "dx-gateway-go" || op.ID != "own" {
+		t.Fatalf("operation = %+v, want this PEP and the action", op)
+	}
+
+	named := req()
+	named.Context = &decision.RequestContext{DX: &decision.DXRequestContext{
+		Profile: decision.ProfileRequestV1, Operation: decision.OperationRef{Service: "svc", ID: "initiateUpload"},
+	}}
+	if _, err := c.Authorize(context.Background(), named); err != nil {
+		t.Fatal(err)
+	}
+	if op := (*seen)[1].Context.DX.Operation; op.ID != "initiateUpload" || op.Service != "svc" {
+		t.Fatalf("a caller-named operation was overwritten: %+v", op)
+	}
+}
+
 func TestFakeSatisfiesEvaluator(t *testing.T) {
 	f := &Fake{}
 	resp, err := f.Evaluate(context.Background(), req())

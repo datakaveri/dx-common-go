@@ -1,9 +1,12 @@
 package s3
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
@@ -47,5 +50,49 @@ func TestIsNotFound(t *testing.T) {
 	}
 	if IsNotFound(errors.New("connection refused")) || IsNotFound(nil) {
 		t.Error("a transport failure is not a not-found")
+	}
+}
+
+// Presigned URLs are signed over the host, so they must name the address the
+// browser uses. Before PublicEndpoint, a service reaching MinIO as
+// http://minio:9000 handed browsers URLs no browser could resolve.
+func TestPresignedURLsNamePublicEndpoint(t *testing.T) {
+	base := Config{
+		Endpoint: "http://minio:9000", Region: "us-east-1", Bucket: "b",
+		AccessKeyID: "k", SecretAccessKey: "s", ForcePathStyle: true,
+	}
+	tests := []struct {
+		name     string
+		public   string
+		wantHost string
+	}{
+		{name: "unset keeps the service endpoint", public: "", wantHost: "minio:9000"},
+		{name: "set names the public endpoint", public: "http://localhost:9002", wantHost: "localhost:9002"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := base
+			cfg.PublicEndpoint = tt.public
+			c, err := NewClient(cfg)
+			if err != nil {
+				t.Fatalf("NewClient: %v", err)
+			}
+			for name, presign := range map[string]func() (string, error){
+				"get":  func() (string, error) { return c.PresignGetURL(context.Background(), "k1", time.Minute) },
+				"part": func() (string, error) { return c.PresignUploadPart(context.Background(), "k1", "u1", 1, time.Minute) },
+			} {
+				raw, err := presign()
+				if err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				u, err := url.Parse(raw)
+				if err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				if u.Host != tt.wantHost {
+					t.Errorf("%s URL host = %q, want %q (%s)", name, u.Host, tt.wantHost, raw)
+				}
+			}
+		})
 	}
 }

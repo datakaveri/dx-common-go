@@ -44,9 +44,17 @@ func NewClient(cfg Config) (*Client, error) {
 		o.UsePathStyle = cfg.ForcePathStyle
 	})
 
+	presignAPI := api
+	if public := normalizeEndpoint(cfg.PublicEndpoint, cfg.UseSSL); public != "" {
+		presignAPI = awss3.NewFromConfig(awsCfg, func(o *awss3.Options) {
+			o.BaseEndpoint = aws.String(public)
+			o.UsePathStyle = cfg.ForcePathStyle
+		})
+	}
+
 	return &Client{
 		api:     api,
-		presign: awss3.NewPresignClient(api),
+		presign: awss3.NewPresignClient(presignAPI),
 		bucket:  cfg.Bucket,
 	}, nil
 }
