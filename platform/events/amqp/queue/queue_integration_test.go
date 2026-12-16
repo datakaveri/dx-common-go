@@ -88,6 +88,49 @@ func TestTopologyDeclaresWhatTheDriverCallsDid(t *testing.T) {
 	}
 }
 
+// dx-authz-go declared its queue with a dead-letter exchange and a 24-hour
+// message TTL as an int32. The same queue through this package must be the
+// same queue to the broker, both ways round, and a different TTL refused.
+func TestMessageTTLDeclaresWhatTheDriverCallDid(t *testing.T) {
+	url := containers.RabbitMQURL(t)
+	handWritten := func(ch *amqp091.Channel, name string) error {
+		_, err := ch.QueueDeclare(name, true, false, false, false, amqp091.Table{
+			"x-dead-letter-exchange": "authz.dlx",
+			"x-message-ttl":          int32(86400000),
+		})
+		return err
+	}
+	topology := func(name string) Topology {
+		return Topology{Queue(name, DeadLetterTo("authz.dlx"), MessageTTL(24*time.Hour))}
+	}
+	for _, order := range []string{"hand-written first", "topology first"} {
+		t.Run(order, func(t *testing.T) {
+			name := "ttl-" + map[string]string{"hand-written first": "a", "topology first": "b"}[order]
+			ch := dial(t, url)
+			first, second := func() error { return handWritten(ch, name) }, func() error { return topology(name).declare(ch) }
+			if order == "topology first" {
+				first, second = second, first
+			}
+			if err := first(); err != nil {
+				t.Fatal(err)
+			}
+			if err := second(); err != nil {
+				t.Fatalf("redeclare refused, so the queues differ: %v", err)
+			}
+		})
+	}
+
+	ch := dial(t, url)
+	if err := handWritten(ch, "ttl-c"); err != nil {
+		t.Fatal(err)
+	}
+	other := Topology{Queue("ttl-c", DeadLetterTo("authz.dlx"), MessageTTL(time.Hour))}
+	var amqpErr *amqp091.Error
+	if err := other.declare(ch); !errors.As(err, &amqpErr) || amqpErr.Code != amqp091.PreconditionFailed {
+		t.Fatalf("a different message TTL was accepted: %v", err)
+	}
+}
+
 // A message published with headers reaches the handler with the same
 // properties and header types; Requeue brings it back marked redelivered, and
 // DeadLetter sends it through the dead-letter exchange to the DLQ.
