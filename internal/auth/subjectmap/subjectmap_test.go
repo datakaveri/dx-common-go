@@ -1,6 +1,8 @@
 package subjectmap_test
 
 import (
+	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/datakaveri/dx-common-go/internal/auth"
@@ -62,5 +64,39 @@ func TestFromUserTellsDelegateeFromDelegator(t *testing.T) {
 	}
 	if delegator.Delegation.Delegator != "same" || delegator.Delegation.Delegatee != "" {
 		t.Errorf("delegation token: %+v", delegator.Delegation)
+	}
+}
+
+// ToUser gives back the legacy caller FromUser read, every delegation claim
+// included.
+func TestToUserReversesFromUser(t *testing.T) {
+	in := auth.DxUser{ID: "delegator", Email: "a@example.org", Name: "A", Issuer: "iss", Roles: []string{"consumer"},
+		OrganisationID: "org", OrganisationName: "Org", DelegatorID: "did-claim", AgentSubject: "agent-8",
+		DelegationID: "grant-1", AppID: "app-1", DelegateeID: "caller",
+		Scopes: []auth.DelegationScopeEntry{{Scope: "data-access", EntityID: "item-1"}}}
+	s, _ := subjectmap.FromUser(in)
+	out, err := subjectmap.ToUser(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(out, in) {
+		t.Errorf("round trip\n got %+v\nwant %+v", out, in)
+	}
+}
+
+// A delegation built by hand without the claim its Kind and Actor name would
+// lose that claim on the way back, so ToUser refuses it rather than return a
+// caller that looks like the principal acting alone.
+func TestToUserRefusesADelegationTheResolverCouldNotProduce(t *testing.T) {
+	for name, d := range map[string]identity.Delegation{
+		"agent without Agent":       {Kind: identity.KindAgent, Actor: "agent-8"},
+		"user without Delegatee":    {Kind: identity.KindUser, Actor: "caller"},
+		"agent named twice":         {Kind: identity.KindAgent, Actor: "agent-8", Agent: "agent-9"},
+		"unknown kind":              {Kind: "robot", Actor: "r", Agent: "r"},
+		"grant alone, no mechanism": {GrantID: "grant-1"},
+	} {
+		if _, err := subjectmap.ToUser(identity.Subject{ID: "u-1", Delegation: &d}); !errors.Is(err, subjectmap.ErrUnforwardable) {
+			t.Errorf("%s: err = %v", name, err)
+		}
 	}
 }
