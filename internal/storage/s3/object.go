@@ -123,11 +123,26 @@ func (c *Client) CopyObject(ctx context.Context, srcKey, dstKey string) error {
 	return nil
 }
 
-// IsNotFound reports whether err is the backend saying the object (or key) does
-// not exist — HeadObject's NotFound or GetObject's NoSuchKey — as opposed to
-// any failure to find out.
+// IsNotFound reports whether err is the backend saying the object or upload
+// does not exist — HeadObject's NotFound, GetObject's NoSuchKey, a multipart
+// operation's NoSuchUpload, or an unmodeled S3 API error with one of those
+// codes (e.g. CopyObject on a missing source or CompleteMultipartUpload on a
+// missing upload) — as opposed to any failure to find out.
 func IsNotFound(err error) bool {
 	var nf *types.NotFound
 	var nsk *types.NoSuchKey
-	return errors.As(err, &nf) || errors.As(err, &nsk)
+	var nsu *types.NoSuchUpload
+	if errors.As(err, &nf) || errors.As(err, &nsk) || errors.As(err, &nsu) {
+		return true
+	}
+	// AWS SDK v2 only models NotFound/NoSuchKey/NoSuchUpload on select
+	// operations; other operations return a generic API error with ErrorCode().
+	var coded interface{ ErrorCode() string }
+	if errors.As(err, &coded) {
+		switch coded.ErrorCode() {
+		case "NotFound", "NoSuchKey", "NoSuchUpload":
+			return true
+		}
+	}
+	return false
 }
