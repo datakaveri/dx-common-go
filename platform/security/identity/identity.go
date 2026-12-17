@@ -81,8 +81,37 @@ type Delegation struct {
 	// App is the application credential the Actor authenticated with, for a
 	// KindUser delegation reached through Basic appId:appSecret + did (Java:
 	// the delegatee is the app's owner and the app id stays on the request).
-	// Empty otherwise.
+	// Empty otherwise; for KindApp the application is the Actor.
 	App string
+
+	// The three fields below keep each delegation claim exactly as the
+	// caller's credential stated it, whatever Kind and Actor say.
+	//
+	// Kind and Actor name ONE mechanism per request, the one a policy
+	// decides on. A credential can carry more than one: a delegation token
+	// with both a `did` and an agent's `act`, or an application credential
+	// that also names an agent. Reading only Kind and Actor would lose the
+	// others, and they are part of what a request means downstream: a
+	// subscription stores its delegator, the audit trail records the
+	// delegatee, and a forwarded caller must arrive with every one of them,
+	// or the next service would see the principal acting with full
+	// authority. None of them grants anything; authorization is still
+	// decided against Subject.ID.
+
+	// Delegator is the `did` claim of a delegation token: the user the
+	// token's holder acts for. For a KindUser delegation with no Delegatee
+	// it equals Actor.
+	Delegator string
+	// Agent is the RFC 8693 `act.sub` of the caller's token. For KindAgent
+	// it equals Actor.
+	Agent string
+	// Delegatee is the authenticated caller of a resolved user-to-user
+	// delegation (Java delegatee_sub), the subject being the delegator it
+	// named. It equals Actor in that case; it is a field of its own because
+	// a KindUser Actor alone cannot say whether it names a delegatee or a
+	// delegation token's delegator, and the two are forwarded and audited
+	// differently.
+	Delegatee string
 }
 
 // Kind enumerates how authority was delegated.

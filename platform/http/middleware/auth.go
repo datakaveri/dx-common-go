@@ -8,6 +8,7 @@ import (
 
 	dxjwt "github.com/datakaveri/dx-common-go/internal/auth/jwt"
 	authresolver "github.com/datakaveri/dx-common-go/internal/auth/resolver"
+	"github.com/datakaveri/dx-common-go/internal/auth/subjectmap"
 	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
@@ -155,54 +156,8 @@ func hasCredential(r *http.Request, subjectHeadersTrusted bool) bool {
 // request into a platform Subject.
 func SubjectFrom(r *http.Request) (identity.Subject, bool) {
 	u, ok := authFromCtx(r)
-	if !ok || u.ID == "" {
+	if !ok {
 		return identity.Subject{}, false
 	}
-
-	sub := identity.Subject{
-		ID: u.ID, Email: u.Email, Name: u.Name, Issuer: u.Issuer,
-		Org: u.OrganisationID, OrgName: u.OrganisationName,
-		Roles: u.Roles,
-	}
-
-	// Delegation. The legacy type carries three separate mechanisms in flat
-	// fields; the platform models them as one "constrained credential acting
-	// for a principal", distinguished by Kind so a policy can treat an
-	// autonomous agent differently from a colleague acting on your behalf.
-	switch {
-	case u.DelegateeID != "":
-		// A resolved user-to-user delegation (Java Bearer/Basic + did,
-		// F58-r): the subject is the delegator, the delegatee is acting for
-		// them with the delegation's capped scopes — through an app when it
-		// authenticated with one.
-		sub.Delegation = &identity.Delegation{
-			Actor: u.DelegateeID, GrantID: u.DelegationID,
-			Kind: identity.KindUser, Scopes: scopesOf(u), App: u.AppID,
-		}
-	case u.AppID != "":
-		// An application credential (Basic appId:appSecret): the subject is
-		// the app's owner, acting through the app with exactly its scopes —
-		// none is a valid, refusing state, so it is a delegation even then.
-		sub.Delegation = &identity.Delegation{
-			Actor: u.AppID, GrantID: u.DelegationID,
-			Kind: identity.KindApp, Scopes: scopesOf(u),
-		}
-	case u.AgentSubject != "":
-		sub.Delegation = &identity.Delegation{
-			Actor: u.AgentSubject, GrantID: u.DelegationID,
-			Kind: identity.KindAgent, Scopes: scopesOf(u),
-		}
-	case u.DelegatorID != "":
-		sub.Delegation = &identity.Delegation{
-			Actor: u.DelegatorID, GrantID: u.DelegationID,
-			Kind: identity.KindUser, Scopes: scopesOf(u),
-		}
-	case len(u.Scopes) > 0:
-		// Scopes with no named actor is an application credential: the app is
-		// acting for the user, and the token names the scopes but not itself.
-		sub.Delegation = &identity.Delegation{
-			GrantID: u.DelegationID, Kind: identity.KindApp, Scopes: scopesOf(u),
-		}
-	}
-	return sub, true
+	return subjectmap.FromUser(u)
 }
