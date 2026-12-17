@@ -17,6 +17,21 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 
 ### Added
 
+- **Delimiter hierarchy listing and multipart uploads on `platform/storage/s3`** (Phase 5, for
+  `dx-files-connect-api-go`), so a service that lists virtual folders or streams large or browser-driven multipart
+  uploads can leave the legacy `storage/s3` package:
+  - `s3.Store.ListLevel(ctx, prefix, delimiter)` returns a `s3.ListResult` (`Objects` directly beneath `prefix` and
+    grouped `Prefixes` sub-folders; an empty delimiter defaults to `"/"`).
+  - `s3.Store` gains the multipart upload lifecycle (`InitiateMultipartUpload`, `UploadPart`, `PresignUploadPart`,
+    `CompleteMultipartUpload`, `AbortMultipartUpload`, `ListMultipartUploads`) along with `s3.CompletedPart` and
+    `s3.MultipartUpload` — with zero AWS software development kit (SDK) types in the exported signatures.
+    `PresignUploadPart` honours `Config.PublicEndpoint` so browser clients upload parts straight to the public host.
+  - All `*s3.Store` operations pass backend errors through `mapErr`, turning S3 not-found responses (`NotFound`,
+    `NoSuchKey`, and `NoSuchUpload`, including unmodeled operations whose error code carries them) into
+    `storage.ErrNotFound` while keeping the underlying cause in the chain.
+  - `platform/storage/s3/s3_test.go` and `platform/storage/s3/parity_test.go` verify `ListLevel` pagination, the
+    multipart lifecycle, `PublicEndpoint` presigning, and `ErrNotFound` parity against the internal client.
+
 - **Delegated callers on the platform side** (owner's choice (a), 2026-12-16), so a service that stores or forwards
   its caller's delegation can leave the legacy `auth` and `transport/headers` packages:
   - `identity.Delegation` gains `Delegator` (a delegation token's `did`), `Agent` (`act.sub`) and `Delegatee` (the

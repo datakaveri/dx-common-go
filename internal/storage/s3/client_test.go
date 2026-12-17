@@ -41,12 +41,30 @@ func TestWithDelimiter(t *testing.T) {
 	}
 }
 
+type codedErr string
+
+func (e codedErr) Error() string     { return string(e) }
+func (e codedErr) ErrorCode() string { return string(e) }
+
 func TestIsNotFound(t *testing.T) {
 	if !IsNotFound(fmt.Errorf("wrapped: %w", &types.NotFound{})) {
 		t.Error("a wrapped NotFound must be recognised")
 	}
 	if !IsNotFound(&types.NoSuchKey{}) {
 		t.Error("NoSuchKey must be recognised")
+	}
+	if !IsNotFound(fmt.Errorf("wrapped: %w", &types.NoSuchUpload{})) {
+		t.Error("a wrapped NoSuchUpload must be recognised")
+	}
+	for _, code := range []string{"NotFound", "NoSuchKey", "NoSuchUpload"} {
+		if !IsNotFound(fmt.Errorf("wrapped: %w", codedErr(code))) {
+			t.Errorf("unmodeled ErrorCode %q must be recognised", code)
+		}
+	}
+	for _, code := range []string{"NoSuchBucket", "AccessDenied"} {
+		if IsNotFound(codedErr(code)) {
+			t.Errorf("ErrorCode %q must not be treated as not-found", code)
+		}
 	}
 	if IsNotFound(errors.New("connection refused")) || IsNotFound(nil) {
 		t.Error("a transport failure is not a not-found")
