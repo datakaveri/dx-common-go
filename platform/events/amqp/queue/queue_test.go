@@ -40,6 +40,28 @@ func TestQueueArguments(t *testing.T) {
 	}
 }
 
+// A TTL that fits in 32 bits goes out as the int32 a hand-written
+// declaration used; a longer one as an int64 rather than wrapping round.
+func TestMessageTTLArgumentType(t *testing.T) {
+	for _, tc := range []struct {
+		ttl  time.Duration
+		want any
+	}{
+		{24 * time.Hour, int32(86400000)},
+		{1500 * time.Microsecond, int32(1)},
+		{30 * 24 * time.Hour, int64(2592000000)},
+	} {
+		q := Queue("q", MessageTTL(tc.ttl))
+		if got := q.args["x-message-ttl"]; got != tc.want {
+			t.Errorf("MessageTTL(%v) = %v (%T), want %v (%T)", tc.ttl, got, got, tc.want, tc.want)
+		}
+	}
+	q := Queue("q", DeadLetterTo("q.dlx"), MessageTTL(time.Hour))
+	if !reflect.DeepEqual(q.args, amqp091.Table{"x-dead-letter-exchange": "q.dlx", "x-message-ttl": int32(3600000)}) {
+		t.Errorf("args = %v", q.args)
+	}
+}
+
 func TestNilTopologyDeclaresNothing(t *testing.T) {
 	var top Topology
 	if err := top.declare(nil); err != nil { // a nil channel would panic if used

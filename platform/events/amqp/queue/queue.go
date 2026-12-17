@@ -22,6 +22,7 @@ package queue
 import (
 	"context"
 	"log/slog"
+	"math"
 	"time"
 
 	amqp091 "github.com/rabbitmq/amqp091-go"
@@ -104,6 +105,22 @@ type QueueOption struct {
 // expires, is sent there.
 func DeadLetterTo(exchange string) QueueOption {
 	return QueueOption{key: "x-dead-letter-exchange", value: exchange}
+}
+
+// MessageTTL sets how long a message may wait in the queue (x-message-ttl);
+// one that waits longer expires and, with DeadLetterTo, is dead-lettered.
+//
+// The broker stores the argument with the integer type it was declared with.
+// A TTL that fits in 32 bits is sent as a 32-bit integer, the type a
+// service's own int32(…) declaration sent before it moved onto this package,
+// so the declaration is the same one; a longer TTL is sent as a 64-bit
+// integer. A fraction of a millisecond is dropped.
+func MessageTTL(d time.Duration) QueueOption {
+	ms := d.Milliseconds()
+	if ms <= math.MaxInt32 {
+		return QueueOption{key: "x-message-ttl", value: int32(ms)}
+	}
+	return QueueOption{key: "x-message-ttl", value: ms}
 }
 
 // Queue declares a durable queue.

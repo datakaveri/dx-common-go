@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 	"github.com/datakaveri/dx-common-go/platform/http/style"
 	"github.com/datakaveri/dx-common-go/platform/profile"
 	"github.com/datakaveri/dx-common-go/platform/search"
+	"github.com/datakaveri/dx-common-go/platform/security/identity"
 	"github.com/datakaveri/dx-common-go/platform/stack"
 	"github.com/datakaveri/dx-common-go/platform/storage"
 )
@@ -202,8 +205,51 @@ func TestDXIdentityHandle(t *testing.T) {
 		t.Error("the handle does not offer the router its check")
 	}
 	var none *profile.DXAuth // optional identity that failed to start
-	if none.Authenticator() != nil || none.Workload() != nil {
+	if none.Authenticator() != nil || none.OptionalAuthenticator() != nil || none.Workload() != nil {
 		t.Error("nil handle methods returned values")
+	}
+}
+
+// TestDXIdentityOptionalCheck: the optional check lets a request with no
+// credential through with no caller, where the required one refuses it, and
+// still refuses a credential that is present but cannot be trusted (subject
+// headers without a verified workload).
+func TestDXIdentityOptionalCheck(t *testing.T) {
+	s, err := startDXIdentity(t, "workload_verifier:\n  enforcement: \"off\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop(context.Background(), slog.New(slog.DiscardHandler))
+	v, _ := s.Value(stack.Identity)
+	auth := v.(*profile.DXAuth)
+
+	serve := func(check stack.Authenticator, subjectHeader bool) (int, bool) {
+		var reached, hasCaller bool
+		h := check(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reached = true
+			_, hasCaller = identity.From(r.Context())
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		if subjectHeader {
+			r.Header.Set("X-Subject-Id", "u-1")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if reached && hasCaller {
+			t.Error("a caller was put on a request that named none")
+		}
+		return w.Code, reached
+	}
+
+	if code, reached := serve(auth.Authenticator(), false); reached || code != http.StatusUnauthorized {
+		t.Errorf("required check, no credential: status %d, reached %t; want 401", code, reached)
+	}
+	if code, reached := serve(auth.OptionalAuthenticator(), false); !reached || code != http.StatusNoContent {
+		t.Errorf("optional check, no credential: status %d, reached %t; want the handler", code, reached)
+	}
+	if code, reached := serve(auth.OptionalAuthenticator(), true); reached || code != http.StatusUnauthorized {
+		t.Errorf("optional check, untrusted subject headers: status %d, reached %t; want 401", code, reached)
 	}
 }
 

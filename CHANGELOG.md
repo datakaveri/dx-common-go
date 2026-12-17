@@ -220,6 +220,17 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
   and returns `Ack`, `Requeue` or `DeadLetter`, `NewPublisher` with message id, type and headers, slog loggers, and
   `Broker` (the `databroker` block). The legacy runner and publisher underneath, unchanged. For dx-notification-go,
   whose queue names and retry headers are an existing contract `events.Bus` would change. Tested on a real RabbitMQ.
+- `queue.MessageTTL(d)` (`platform/events/amqp/queue`): a queue's message time-to-live (`x-message-ttl`). A TTL that
+  fits in 32 bits is declared as a 32-bit integer, the type a service's own `int32(…)` declaration used, so the queue
+  is declared the same way; a longer one as a 64-bit integer. For dx-authz-go's `policy.operations` queue (24 hours,
+  dead-lettered to `authz.dlx`); a real-RabbitMQ test redeclares that hand-written queue and the `Topology` over each
+  other both ways.
+- `profile.DXAuth.OptionalAuthenticator()`: the dx identity component's caller check in optional mode
+  (`middleware.Optional`), built from the same `jwt`, `workload_verifier` and `auth` blocks as `Authenticator`. A
+  request with no credential goes on with no caller; a present but invalid one is still refused, and with a workload
+  verifier a call without a valid workload credential still is. For a service whose callers are other services
+  asking about someone named in the request (dx-authz-go, the decision point); use it in `RouterSpec.Auth` with
+  `AllowAnonymous`.
 - `events.Broadcast()` (`Subscription.Broadcast`): every running copy of a service receives every message, each on a
   private queue (on RabbitMQ: not durable, exclusive, deleted with its connection, named `<queue>.<host>.<uuid>`; no
   dead-letter queue). For news every copy must act on, such as dropping a revoked credential from its cache. The
