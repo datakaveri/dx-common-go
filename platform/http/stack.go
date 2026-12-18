@@ -135,6 +135,18 @@ const RequestIDHeader = "X-Request-ID"
 
 type requestIDKey struct{}
 
+// RequestID honours a valid inbound X-Request-ID header (non-empty, up to 128
+// URL-safe identifier characters), generates a fresh UUID otherwise, echoes it
+// on the X-Request-ID response header, and stores it on the request context
+// for RequestIDFrom.
+//
+// NewRouter installs this automatically; edges that build a custom proxy
+// handler outside NewRouter (such as dx-gateway-go) call RequestID directly so
+// correlation-id validation and lookup stay identical across the fleet.
+func RequestID(next http.Handler) http.Handler {
+	return requestID(next)
+}
+
 // requestID honours an inbound correlation id, generates one when absent, puts
 // it on the context and ECHOES it on the response.
 //

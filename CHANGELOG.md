@@ -17,6 +17,15 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 
 ### Added
 
+- **Edge helpers on `platform/http`** (Phase 5, for `dx-gateway-go`), so an ingress proxy outside `httpx.NewRouter`
+  can leave legacy `transport/headers` and `middleware` without duplicating security-sensitive lists:
+  - `httpx.StripSubjectHeaders(h)` removes every `X-Subject-*` / `X-Agent-*` / `X-Delegation-Id` header that
+    `ForwardSubject` can mint, backed by the single canonical list in `internal/transport/headers`.
+  - `httpx.HeaderAttestation` (`"X-Dx-Attestation"`) names the Policy Decision Point (PDP) signed data-access
+    attestation header.
+  - `httpx.RequestID` exports the platform's correlation-ID middleware (honouring valid inbound `X-Request-ID`,
+    generating a UUID otherwise, echoing it, and populating `httpx.RequestIDFrom`).
+
 - **Delimiter hierarchy listing and multipart uploads on `platform/storage/s3`** (Phase 5, for
   `dx-files-connect-api-go`), so a service that lists virtual folders or streams large or browser-driven multipart
   uploads can leave the legacy `storage/s3` package:
