@@ -9,6 +9,24 @@ import (
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
 )
 
+// HeaderAttestation carries the Policy Decision Point's signed data-access
+// decision from the gateway to a data plane, which verifies it and enforces
+// its obligations. Exported here so edges and data planes share one constant
+// without importing the internal headers package.
+const HeaderAttestation = dxheaders.HdrAttestation
+
+// StripSubjectHeaders removes every X-Subject-* / X-Agent-* / X-Delegation-Id
+// header that ForwardSubject can mint.
+//
+// An ingress edge (such as dx-gateway-go) must call this before forwarding or
+// projecting its own subject so a client cannot smuggle spoofed identity
+// headers downstream. Keeping the removal backed by the single header list in
+// internal/transport/headers guarantees a new projected header is never missed
+// by the edge.
+func StripSubjectHeaders(h http.Header) {
+	dxheaders.Strip(h)
+}
+
 // ForwardSubject sets s on req as the subject of an internal HTTP call,
 // delegation included: the request's caller passed on as it arrived, for a
 // service (or the gateway) calling a neighbour on that caller's behalf.

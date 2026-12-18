@@ -139,6 +139,28 @@ func Resolve(cfg AuthConfig) func(http.Handler) http.Handler {
 	}
 }
 
+// BearerJWT validates direct Bearer JWTs using cfg.JWT and puts the verified
+// caller on the request context as an identity.Subject (for ingress edges such
+// as dx-gateway-go that never trust inbound X-Subject-* headers and apply
+// optional workload verification separately).
+//
+// When cfg.JWT.Enabled is false (local development / tests), it delegates
+// directly to the JWT middleware so the synthetic development user is injected
+// without requiring an Authorization header (still panicking when DX_ENV is
+// production).
+func BearerJWT(cfg AuthConfig) func(http.Handler) http.Handler {
+	jwtMW := dxjwt.Middleware(cfg.JWT)
+	return func(next http.Handler) http.Handler {
+		publish := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if sub, ok := SubjectFrom(r); ok {
+				r = r.WithContext(identity.With(r.Context(), sub))
+			}
+			next.ServeHTTP(w, r)
+		})
+		return jwtMW(publish)
+	}
+}
+
 // hasCredential reports whether the request carries any credential the
 // resolver would act on.
 //
