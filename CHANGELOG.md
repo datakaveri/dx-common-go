@@ -17,6 +17,12 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 
 ### Added
 
+- **Passive exchange-check error sentinels on `platform/events/amqp`** (Phase 5, for `dx-marketplace-go`), so a
+  service confirming externally owned exchanges at startup can distinguish a missing exchange from an unreachable
+  broker without importing the legacy `messaging/rabbitmq` package:
+  - `amqp.ErrExchangeNotFound` and `amqp.ErrNotConnected` re-export the exact sentinels returned by
+    `Bus.CheckExchange` and `audit.Publisher.Check`.
+
 - **Delimiter hierarchy listing and multipart uploads on `platform/storage/s3`** (Phase 5, for
   `dx-files-connect-api-go`), so a service that lists virtual folders or streams large or browser-driven multipart
   uploads can leave the legacy `storage/s3` package:

@@ -167,3 +167,24 @@ func TestWaitConnectedGivesUpOnAnUnreachableBroker(t *testing.T) {
 		t.Errorf("WaitConnected returned after %s, long after its context ended", took)
 	}
 }
+
+// TestCheckExchangeSentinelsMatchInternalPublisher pins that CheckExchange's
+// offline error matches ErrNotConnected, an empty exchange name is a no-op, and
+// ErrExchangeNotFound is identical to the internal sentinel wrapped on AMQP 404.
+func TestCheckExchangeSentinelsMatchInternalPublisher(t *testing.T) {
+	b, err := Open(Config{URL: "amqp://guest:guest@127.0.0.1:1/", SkipDeclare: true})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = b.Close() }()
+
+	if err := b.CheckExchange(context.Background(), "auditing"); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("CheckExchange offline = %v, want ErrNotConnected", err)
+	}
+	if err := b.CheckExchange(context.Background(), ""); err != nil {
+		t.Fatalf("CheckExchange empty = %v, want nil", err)
+	}
+	if !errors.Is(fmt.Errorf("missing: %w", dxmq.ErrExchangeNotFound), ErrExchangeNotFound) {
+		t.Fatal("ErrExchangeNotFound does not match internal dxmq.ErrExchangeNotFound")
+	}
+}
