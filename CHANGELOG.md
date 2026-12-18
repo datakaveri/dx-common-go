@@ -17,6 +17,12 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 
 ### Added
 
+- **Passive exchange-check error sentinels on `platform/events/amqp`** (Phase 5, for `dx-marketplace-go`), so a
+  service confirming externally owned exchanges at startup can distinguish a missing exchange from an unreachable
+  broker without importing the legacy `messaging/rabbitmq` package:
+  - `amqp.ErrExchangeNotFound` and `amqp.ErrNotConnected` re-export the exact sentinels returned by
+    `Bus.CheckExchange` and `audit.Publisher.Check`.
+
 - **Edge helpers on `platform/http`** (Phase 5, for `dx-gateway-go`), so an ingress proxy outside `httpx.NewRouter`
   can leave legacy `transport/headers` and `middleware` without duplicating security-sensitive lists:
   - `httpx.StripSubjectHeaders(h)` removes every `X-Subject-*` / `X-Agent-*` / `X-Delegation-Id` header that

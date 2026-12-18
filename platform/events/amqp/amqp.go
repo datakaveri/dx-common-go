@@ -326,9 +326,22 @@ func (b *Bus) Check(ctx context.Context) error {
 // service can make readiness depend on it explicitly.
 func (b *Bus) Connected() bool { return b.pub.IsConnected() }
 
+// ErrExchangeNotFound is CheckExchange's answer when the named exchange does
+// not exist on the broker. A service that checks externally owned exchanges at
+// startup matches it with errors.Is to fail closed on a missing exchange while
+// still degrading on an unreachable broker.
+var ErrExchangeNotFound = dxmq.ErrExchangeNotFound
+
+// ErrNotConnected is CheckExchange's answer while the publishing connection is
+// not yet up, so a startup exchange check can wait briefly for the initial
+// dial without treating it as a missing exchange.
+var ErrNotConnected = dxmq.ErrNotConnected
+
 // CheckExchange reports whether exchange exists on the broker, without
-// creating it (a passive declare). For readiness on an exchange another
-// system owns.
+// creating it (a passive declare). For startup confirmation or readiness on an
+// exchange another system owns. Returns ErrExchangeNotFound when the exchange
+// is missing, ErrNotConnected while the publishing connection is down, and nil
+// when exchange is empty.
 func (b *Bus) CheckExchange(ctx context.Context, exchange string) error {
 	return b.pub.CheckExchange(ctx, exchange)
 }
