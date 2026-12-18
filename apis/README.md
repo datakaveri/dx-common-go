@@ -8,6 +8,7 @@ caller moves between them by changing an address in config, never its code.
 | `dx/apis/catalogue/v1/item.proto` | `ItemService` | `GetItem` | controlplane, dx-catalogue-go |
 | `dx/apis/user/v1/user.proto` | `UserService` | `GetUser`, `GrantRoles`, `RevokeRoles` | controlplane, dx-user-go |
 | `dx/apis/acl/v1/policy.proto` | `PolicyService` | `ListActivePolicies`, `CreatePolicy` | controlplane, dx-acl-go |
+| `dx/apis/acl/v1/access_request.proto` | `AccessRequestService` | `ListAccessRequests` | dx-acl-go |
 
 These are **additive**: the older contracts in `../proto` (`dx.catalogue.v1`,
 `dx.user.v1`, `dx.acl.v1`, …) and the Java ones (`org.cdpg.dx.cat.item.v1`,

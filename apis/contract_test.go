@@ -32,6 +32,9 @@ func TestContractIdentity(t *testing.T) {
 		{aclv1.File_dx_apis_acl_v1_policy_proto,
 			"dx.apis.acl.v1.PolicyService", []string{"ListActivePolicies", "CreatePolicy"},
 			"org.cdpg.dx.apis.acl.v1"},
+		{aclv1.File_dx_apis_acl_v1_access_request_proto,
+			"dx.apis.acl.v1.AccessRequestService", []string{"ListAccessRequests"},
+			"org.cdpg.dx.apis.acl.v1"},
 	}
 	for _, c := range cases {
 		t.Run(string(c.service), func(t *testing.T) {
