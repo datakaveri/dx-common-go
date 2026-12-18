@@ -294,10 +294,13 @@ func bindStruct(v reflect.Value, r *http.Request) error {
 //
 // It runs only for methods that carry one. A GET with a body is not a decode
 // failure worth surfacing — it is a client quirk, and rejecting it would break
-// callers for no benefit.
+// callers for no benefit. DELETE is included (F81): some DELETE routes take
+// their input in the body (DELETE /roles, DELETE /delegation/{id}/constraints).
+// A DELETE whose request type has no json field still never reads the body
+// (hasJSONField below), so path-only DELETE routes are unchanged.
 func decodeBody(v reflect.Value, r *http.Request) error {
 	switch r.Method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch:
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 	default:
 		return nil
 	}
