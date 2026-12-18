@@ -14,9 +14,11 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/datakaveri/dx-common-go/internal/auth"
+	"github.com/datakaveri/dx-common-go/internal/auth/subjectmap"
 	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 	dxgrpc "github.com/datakaveri/dx-common-go/platform/grpc"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
+	"github.com/datakaveri/dx-common-go/platform/security/identity"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 )
 
@@ -44,7 +46,14 @@ func subjectInterceptor() grpc.UnaryServerInterceptor {
 				return nil, status.Error(codes.Unauthenticated,
 					"subject metadata requires a verified workload caller")
 			}
-			return handler(auth.WithUser(ctx, user), req)
+			// Publish both the legacy DxUser (for services not yet migrated) and
+			// the platform Subject (via subjectmap, matching HTTP middleware.Resolve)
+			// so migrated gRPC handlers read identity.From(ctx) directly.
+			ctx = auth.WithUser(ctx, user)
+			if sub, ok := subjectmap.FromUser(user); ok {
+				ctx = identity.With(ctx, sub)
+			}
+			return handler(ctx, req)
 		case errors.Is(err, dxheaders.ErrNoSubject):
 			return handler(ctx, req)
 		default:

@@ -17,6 +17,12 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 
 ### Added
 
+- **Platform `identity.Subject` propagation in `platform/grpc/server`** (Phase 5, for `dx-catalogue-go`):
+  `subjectInterceptor` now publishes `identity.Subject` (via `subjectmap.FromUser`) onto the RPC context alongside the
+  legacy `auth.DxUser`, matching `platform/http/middleware.Resolve`. Migrated gRPC handlers can read
+  `identity.From(ctx)` directly without importing legacy `auth`, while unmigrated gRPC servers continue working
+  unchanged.
+
 - **Passive exchange-check error sentinels on `platform/events/amqp`** (Phase 5, for `dx-marketplace-go`), so a
   service confirming externally owned exchanges at startup can distinguish a missing exchange from an unreachable
   broker without importing the legacy `messaging/rabbitmq` package:
