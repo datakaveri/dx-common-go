@@ -25,6 +25,9 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
     attestation header.
   - `httpx.RequestID` exports the platform's correlation-ID middleware (honouring valid inbound `X-Request-ID`,
     generating a UUID otherwise, echoing it, and populating `httpx.RequestIDFrom`).
+  - `platform/http/middleware.BearerJWT(cfg)` validates direct end-user Bearer JWTs and publishes `identity.Subject`
+    without trusting inbound `X-Subject-*` headers or installing a mandatory workload gate, preserving dev-mode
+    synthetic user injection when `jwt.enabled` is false.
 
 - **Delimiter hierarchy listing and multipart uploads on `platform/storage/s3`** (Phase 5, for
   `dx-files-connect-api-go`), so a service that lists virtual folders or streams large or browser-driven multipart
