@@ -17,6 +17,12 @@ Roadmap Phase 5 (fleet migration, 2026-12-14 on): homes for what services still 
 
 ### Added
 
+- **Platform `identity.Subject` propagation in `platform/grpc/server`** (Phase 5, for `dx-catalogue-go`):
+  `subjectInterceptor` now publishes `identity.Subject` (via `subjectmap.FromUser`) onto the RPC context alongside the
+  legacy `auth.DxUser`, matching `platform/http/middleware.Resolve`. Migrated gRPC handlers can read
+  `identity.From(ctx)` directly without importing legacy `auth`, while unmigrated gRPC servers continue working
+  unchanged.
+
 - **Delimiter hierarchy listing and multipart uploads on `platform/storage/s3`** (Phase 5, for
   `dx-files-connect-api-go`), so a service that lists virtual folders or streams large or browser-driven multipart
   uploads can leave the legacy `storage/s3` package:

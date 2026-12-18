@@ -16,6 +16,7 @@ import (
 
 	"github.com/datakaveri/dx-common-go/internal/auth"
 	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
+	"github.com/datakaveri/dx-common-go/platform/security/identity"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 )
 
@@ -138,8 +139,11 @@ func subjectMD(t *testing.T, user auth.DxUser) metadata.MD {
 func TestSubject_ProjectedByTheHTTPPathIsAccepted(t *testing.T) {
 	var got auth.DxUser
 	var found bool
+	var gotSub identity.Subject
+	var foundSub bool
 	next := func(ctx context.Context, _ any) (any, error) {
 		got, found = auth.UserFromCtx(ctx)
+		gotSub, foundSub = identity.From(ctx)
 		return nil, nil
 	}
 
@@ -148,13 +152,24 @@ func TestSubject_ProjectedByTheHTTPPathIsAccepted(t *testing.T) {
 	// verified identity is the only thing authorising it to name a user.
 	ctx := workload.With(context.Background(), workload.Principal{ID: "dx-gateway-go"})
 	ctx = metadata.NewIncomingContext(ctx,
-		subjectMD(t, auth.DxUser{ID: "user-1", Email: "u@example.org"}))
+		subjectMD(t, auth.DxUser{
+			ID:             "user-1",
+			Email:          "u@example.org",
+			OrganisationID: "org-1",
+			Roles:          []string{"provider"},
+			DelegationID:   "grant-1",
+			AgentSubject:   "agent-1",
+		}))
 
 	if _, err := subjectInterceptor()(ctx, nil, &grpc.UnaryServerInfo{}, next); err != nil {
 		t.Fatalf("a subject from a verified workload must be accepted: %v", err)
 	}
 	if !found || got.ID != "user-1" {
-		t.Errorf("subject on context = %+v (found=%v), want user-1", got, found)
+		t.Errorf("legacy subject on context = %+v (found=%v), want user-1", got, found)
+	}
+	if !foundSub || gotSub.ID != "user-1" || gotSub.Email != "u@example.org" || gotSub.Org != "org-1" ||
+		!gotSub.IsAgent() || gotSub.Delegation.GrantID != "grant-1" || gotSub.Delegation.Agent != "agent-1" {
+		t.Errorf("platform identity.Subject on context = %+v (found=%v), want user-1 with org-1 and agent-1", gotSub, foundSub)
 	}
 }
 
@@ -185,9 +200,10 @@ func TestSubject_WithoutAVerifiedWorkloadIsRejected(t *testing.T) {
 // decides whether it needs a user; the interceptor's job is to reject a LIE,
 // not an absence.
 func TestSubject_CallAssertingNoSubjectIsAnonymousNotRejected(t *testing.T) {
-	var found bool
+	var found, foundSub bool
 	capture := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, h grpc.UnaryHandler) (any, error) {
 		_, found = auth.UserFromCtx(ctx)
+		_, foundSub = identity.From(ctx)
 		return h(ctx, req)
 	}
 	conn := serveTest(t, Options{
@@ -197,8 +213,8 @@ func TestSubject_CallAssertingNoSubjectIsAnonymousNotRejected(t *testing.T) {
 	if err := healthCheck(context.Background(), conn); err != nil {
 		t.Fatalf("a call asserting no subject must be allowed: %v", err)
 	}
-	if found {
-		t.Error("a user was placed on the context for an unsigned call")
+	if found || foundSub {
+		t.Errorf("a subject was placed on the context for an unsigned call (legacy=%v platform=%v)", found, foundSub)
 	}
 }
 
