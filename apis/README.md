@@ -10,9 +10,14 @@ caller moves between them by changing an address in config, never its code.
 | `dx/apis/acl/v1/policy.proto` | `PolicyService` | `ListActivePolicies`, `CreatePolicy` | controlplane, dx-acl-go |
 | `dx/apis/acl/v1/access_request.proto` | `AccessRequestService` | `ListAccessRequests` | dx-acl-go |
 
-These are **additive**: the older contracts in `../proto` (`dx.catalogue.v1`,
-`dx.user.v1`, `dx.acl.v1`, …) and the Java ones (`org.cdpg.dx.cat.item.v1`,
-`org.cdpg.dx.auth.appid.v1`) are unchanged.
+### Go-owned and Java-compat contracts (moved unchanged from `grpc/*pb`)
+
+| Contract | Package | Service | RPCs |
+|---|---|---|---|
+| `appid_verification.proto` | `apis/appidpb` | `org.cdpg.dx.auth.appid.v1.AppIdVerificationService` | `VerifyAppId`, `CheckItemAccess`, `ResolveDelegation`, `GetItem` |
+| `dx/catalogue/v1/catalogue.proto` | `apis/cataloguepb` | `dx.catalogue.v1.CatalogueService` | `GetItem`, `GetItemAccessInfo`, `GetItemWithAccess`, `TransferOwnership`, `CountUse` |
+| `dx/credits/v1/credits.proto` | `apis/creditspb` | `dx.credits.v1.CreditsService` | `EnsureAccount`, `DeleteUserRequests` |
+| `dx/user/v1/*.proto` | `apis/userpb` | `dx.user.v1.{Delegation,Organisation,Role,Sharing}Service` | `CheckItemAccess`, `GetOrgAdmin`, `GetDepartments`, `GrantRoles`, `RevokeRoles`, `ListSharedItems` |
 
 ## One file, two repos
 
