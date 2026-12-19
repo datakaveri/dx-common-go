@@ -84,11 +84,13 @@ type Rule struct {
 	Multiple bool
 	// Types are the types the schema allows, for "type".
 	Types []string
-	// The schema's limits, for "minimum"/"maximum" (nil when not set) and
-	// "minLength"/"maxLength".
+	// The schema's limits, for "minimum"/"maximum" (nil when not set),
+	// "minLength"/"maxLength", and "minProperties"/"maxProperties".
 	Min, Max  *float64
 	MinLength uint64
 	MaxLength *uint64
+	MinProps  uint64
+	MaxProps  *uint64
 }
 
 // The fixed reasons the checking library gives for a body it could not take.
@@ -176,6 +178,7 @@ func ruleOf(err error) Rule {
 			r.Types = append([]string(nil), (*s.Type)...)
 		}
 		r.Min, r.Max, r.MinLength, r.MaxLength = s.Min, s.Max, s.MinLength, s.MaxLength
+		r.MinProps, r.MaxProps = s.MinProps, s.MaxProps
 	}
 	if len(r.Path) == 0 {
 		r.Path = nil

@@ -126,3 +126,42 @@ paths:
 		}
 	}
 }
+
+// minProperties and maxProperties carry their limits in Rule.MinProps and Rule.MaxProps.
+func TestFailureMinMaxProps(t *testing.T) {
+	d, err := openapi.Load([]byte(`
+openapi: 3.0.0
+info: {title: t, version: "1"}
+paths:
+  /x:
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              maxProperties: 2
+      responses: {"200": {description: ok}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got openapi.Failure
+	h := d.Validator(openapi.Options{ValidateRequests: true, Detail: func(f openapi.Failure) string { got = f; return "x" }}, writeErr)(ok)
+
+	req := httptest.NewRequest(http.MethodPut, "/x", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if got.Rule.Keyword != "minProperties" || got.Rule.MinProps != 1 {
+		t.Errorf("empty object: %+v", got)
+	}
+
+	req = httptest.NewRequest(http.MethodPut, "/x", strings.NewReader(`{"a":1,"b":2,"c":3}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if got.Rule.Keyword != "maxProperties" || got.Rule.MaxProps == nil || *got.Rule.MaxProps != 2 {
+		t.Errorf("too many properties: %+v", got)
+	}
+}
