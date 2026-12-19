@@ -54,9 +54,15 @@ func callerFrom(ctx context.Context) (caller, bool) {
 	}
 	c := caller{id: s.ID, name: s.Name, issuer: s.Issuer, org: s.Org, orgName: s.OrgName, roles: s.Roles}
 	if d := s.Delegation; d != nil {
+		c.delegatorID = d.Delegator
+		c.delegateeID = d.Delegatee
 		switch d.Kind {
 		case identity.KindUser:
-			c.delegateeID = d.Actor
+			// Hand-built test subjects that only set KindUser + Actor without
+			// populating Delegator or Delegatee still map to a resolved delegatee.
+			if c.delegateeID == "" && c.delegatorID == "" {
+				c.delegateeID = d.Actor
+			}
 			c.appID = d.App
 		case identity.KindApp:
 			c.appID = d.Actor
