@@ -5,12 +5,29 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/datakaveri/dx-common-go/platform/events"
-	"github.com/datakaveri/dx-common-go/platform/events/amqp"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
+
+// Opener dials an event bus for audit.Open (registered by drivers/amqp).
+type Opener func(url, exchange string) (events.Bus, error)
+
+var (
+	openerMu sync.RWMutex
+	opener   Opener
+)
+
+// RegisterOpener installs the event-bus opener used by Open. Driver modules
+// (such as github.com/datakaveri/dx-common-go/drivers/amqp) call this in init
+// so core platform/audit stays free of broker client dependencies.
+func RegisterOpener(fn Opener) {
+	openerMu.Lock()
+	opener = fn
+	openerMu.Unlock()
+}
 
 // publishTimeout bounds one publish; records are sent after the request.
 const publishTimeout = 5 * time.Second
@@ -54,7 +71,13 @@ func Open(cfg Config, log *slog.Logger) (*Publisher, error) {
 		return nil, nil
 	}
 	cfg.applyDefaults()
-	bus, err := amqp.Open(amqp.Config{URL: cfg.URL, Exchange: cfg.Exchange, SkipDeclare: true})
+	openerMu.RLock()
+	openFn := opener
+	openerMu.RUnlock()
+	if openFn == nil {
+		return nil, errors.New("audit: no AMQP driver registered; import github.com/datakaveri/dx-common-go/drivers/amqp")
+	}
+	bus, err := openFn(cfg.URL, cfg.Exchange)
 	if err != nil {
 		return nil, err
 	}

@@ -37,10 +37,10 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
-	dxcache "github.com/datakaveri/dx-common-go/platform/cache/redis"
+	dxcache "github.com/datakaveri/dx-common-go/drivers/redis"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 	"github.com/datakaveri/dx-common-go/platform/events"
-	amqpbus "github.com/datakaveri/dx-common-go/platform/events/amqp"
+	amqpbus "github.com/datakaveri/dx-common-go/drivers/amqp"
 	grpcclient "github.com/datakaveri/dx-common-go/platform/grpc/client"
 	grpcserver "github.com/datakaveri/dx-common-go/platform/grpc/server"
 	httpx "github.com/datakaveri/dx-common-go/platform/http"

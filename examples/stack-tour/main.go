@@ -26,6 +26,10 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/datakaveri/dx-common-go/drivers/amqp"
+	"github.com/datakaveri/dx-common-go/drivers/elastic"
+	"github.com/datakaveri/dx-common-go/drivers/redis"
+	"github.com/datakaveri/dx-common-go/drivers/s3"
 	"github.com/datakaveri/dx-common-go/platform/bootstrap"
 	"github.com/datakaveri/dx-common-go/platform/cache"
 	"github.com/datakaveri/dx-common-go/platform/config"
@@ -34,9 +38,6 @@ import (
 	"github.com/datakaveri/dx-common-go/platform/events"
 	httpx "github.com/datakaveri/dx-common-go/platform/http"
 	"github.com/datakaveri/dx-common-go/platform/profile"
-	"github.com/datakaveri/dx-common-go/platform/profile/elasticdriver"
-	"github.com/datakaveri/dx-common-go/platform/profile/redisdriver"
-	"github.com/datakaveri/dx-common-go/platform/profile/s3driver"
 	"github.com/datakaveri/dx-common-go/platform/search"
 	"github.com/datakaveri/dx-common-go/platform/storage"
 )
@@ -61,7 +62,7 @@ var noteCreated = events.NewTopic[note]("note.created")
 func main() {
 	bootstrap.Run(bootstrap.Spec[Config]{
 		Name:    "stack-tour",
-		Profile: profile.Plain().With(redisdriver.Redis, s3driver.MinIO, s3driver.S3, elasticdriver.Elasticsearch),
+		Profile: profile.Plain().With(amqp.RabbitMQ, redis.Redis, s3.MinIO, s3.S3, elastic.Elasticsearch),
 		Deps: func(*Config) bootstrap.Deps {
 			return bootstrap.Deps{Migrations: bootstrap.Migrations(migrations, "migrations", "schema_migrations_tour")}
 		},

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/dxtest/keycloak"
+	keycloak "github.com/datakaveri/dx-common-go/internal/testkeycloak"
 	pmw "github.com/datakaveri/dx-common-go/platform/http/middleware"
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
 )

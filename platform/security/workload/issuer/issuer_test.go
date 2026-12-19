@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/datakaveri/dx-common-go/dxtest/keycloak"
+	keycloak "github.com/datakaveri/dx-common-go/internal/testkeycloak"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 	"github.com/datakaveri/dx-common-go/platform/security/workload/issuer"
 )

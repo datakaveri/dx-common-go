@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/datakaveri/dx-common-go/internal/auth"
-	"github.com/datakaveri/dx-common-go/internal/grpc/appidpb"
+	"github.com/datakaveri/dx-common-go/apis/appidpb"
 )
 
 // F58-r: Java AuthenticationHandler.postAuthentication + GrpcDelegationResolver.

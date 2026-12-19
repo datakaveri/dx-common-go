@@ -1,15 +1,26 @@
 // The examples module is separate from dx-common-go so its demo-only
-// dependencies (a main package, config file) never leak into the library's
-// dependency graph. The replace directive points back at the parent so the
-// example always compiles against the working tree — which is the point: CI
-// building this module is what keeps the template from rotting.
+// dependencies (a main package, config file, stack-tour drivers) never leak
+// into the library's dependency graph. examples/quickstart has its own go.mod
+// proving a plain Postgres API needs only the core module.
 module github.com/datakaveri/dx-common-go/examples
 
 go 1.26.5
 
-replace github.com/datakaveri/dx-common-go => ../
+replace (
+	github.com/datakaveri/dx-common-go => ../
+	github.com/datakaveri/dx-common-go/drivers/amqp => ../drivers/amqp
+	github.com/datakaveri/dx-common-go/drivers/elastic => ../drivers/elastic
+	github.com/datakaveri/dx-common-go/drivers/redis => ../drivers/redis
+	github.com/datakaveri/dx-common-go/drivers/s3 => ../drivers/s3
+)
 
-require github.com/datakaveri/dx-common-go v0.0.0-00010101000000-000000000000
+require (
+	github.com/datakaveri/dx-common-go v0.0.0-00010101000000-000000000000
+	github.com/datakaveri/dx-common-go/drivers/amqp v0.0.0-00010101000000-000000000000
+	github.com/datakaveri/dx-common-go/drivers/elastic v0.0.0-00010101000000-000000000000
+	github.com/datakaveri/dx-common-go/drivers/redis v0.0.0-00010101000000-000000000000
+	github.com/datakaveri/dx-common-go/drivers/s3 v0.0.0-00010101000000-000000000000
+)
 
 require (
 	github.com/MicahParks/jwkset v0.11.0 // indirect
@@ -52,7 +63,7 @@ require (
 	github.com/jackc/pgerrcode v0.0.0-20220416144525-469b46aa5efa // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
-	github.com/jackc/pgx/v5 v5.10.0 // indirect
+	github.com/jackc/pgx/v5 v5.9.2 // indirect
 	github.com/jackc/puddle/v2 v2.2.2 // indirect
 	github.com/magiconair/properties v1.8.10 // indirect
 	github.com/mitchellh/mapstructure v1.5.0 // indirect

@@ -59,29 +59,21 @@ linters:
             - pkg: github.com/gin-gonic/gin
               desc: "platform code is framework-neutral: handlers are func(ctx, Req) (Res, error) and routes are http.HandlerFunc. See PLATFORM-ARCHITECTURE.md §4.2."
 
-        # amqp091-go is importable only from the one adapter that implements
-        # events.Bus. The `type Delivery = amqp.Delivery` alias put a driver
-        # struct in every consumer's Handler signature, which is why 8 services
-        # import amqp091-go directly today.
+        # amqp091-go is importable only from drivers/amqp.
         platform-amqp-only-in-adapter:
           files:
             - "**/platform/**"
-            - "!**/platform/events/amqp/**"
           deny:
             - pkg: github.com/rabbitmq/amqp091-go
-              desc: "the broker is reached through platform/events.Bus; only platform/events/amqp may import the driver. See PLATFORM-ARCHITECTURE.md §5.4."
+              desc: "the broker is reached through platform/events.Bus; only drivers/amqp may import the driver."
 
-        # go-redis is importable only from the one store that implements
-        # cache.Store. Everything else depends on cache.Scope and cannot tell
-        # what the backend is — which is what lets a service run on the
-        # in-memory store in tests, or with no Redis at all.
+        # go-redis is importable only from drivers/redis.
         platform-redis-only-in-adapter:
           files:
             - "**/platform/**"
-            - "!**/platform/cache/redis/**"
           deny:
             - pkg: github.com/redis/go-redis/v9
-              desc: "the cache is reached through platform/cache.Scope; only platform/cache/redis may import the driver."
+              desc: "the cache is reached through platform/cache.Scope; only drivers/redis may import the driver."
 
         # pgx is contained, not hidden: platform/database/sql implements over
         # it, and platform/database/sql/pgx is the deliberate, greppable escape

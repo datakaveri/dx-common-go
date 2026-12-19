@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/datakaveri/dx-common-go/platform/events"
-	"github.com/datakaveri/dx-common-go/platform/events/amqp"
+	"github.com/datakaveri/dx-common-go/drivers/amqp"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
