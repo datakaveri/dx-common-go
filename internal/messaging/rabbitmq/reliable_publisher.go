@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 	"go.opentelemetry.io/otel/trace"
-	"go.uber.org/zap"
 
-	"github.com/datakaveri/dx-common-go/internal/logging"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // PublisherConfig configures a ReliablePublisher.
@@ -29,7 +29,7 @@ type PublisherConfig struct {
 	// durable state on success (e.g. the outbox dispatcher's MarkSent).
 	// Without confirms, a nil return only means "written to the socket".
 	Confirms bool
-	Logger   *zap.Logger
+	Logger   *slog.Logger
 }
 
 // ReliablePublisher publishes to RabbitMQ with a background reconnect
@@ -46,7 +46,7 @@ type PublisherConfig struct {
 // receive (F38).
 type ReliablePublisher struct {
 	cfg    PublisherConfig
-	logger *zap.Logger
+	logger *slog.Logger
 
 	mu     sync.Mutex
 	conn   *amqp.Connection
@@ -68,10 +68,12 @@ func NewReliablePublisher(cfg PublisherConfig) (*ReliablePublisher, error) {
 		return nil, errors.New("rabbitmq publisher: URL is required")
 	}
 	logger := cfg.Logger
-	logger = logging.AsZap(logger) // nil: the platform logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 	p := &ReliablePublisher{cfg: cfg, logger: logger, stop: make(chan struct{})}
 	if err := p.dial(); err != nil {
-		logger.Warn("publisher initial dial failed; reconnecting in the background", zap.Error(err))
+		logger.Warn("publisher initial dial failed; reconnecting in the background", dxlog.Err(err))
 		go p.reconnect()
 	}
 	return p, nil
@@ -202,7 +204,7 @@ func (p *ReliablePublisher) Publish(ctx context.Context, exchange, routingKey st
 func (p *ReliablePublisher) publishWithRetry(ctx context.Context, exchange, routingKey string, pub amqp.Publishing) error {
 	if err := p.publishOnce(ctx, exchange, routingKey, pub); err != nil {
 		if errors.Is(err, amqp.ErrClosed) || isChannelClosedErr(err) {
-			p.logger.Warn("publish channel closed, redialling", zap.Error(err))
+			p.logger.WarnContext(ctx, "publish channel closed, redialling", dxlog.Err(err))
 			if derr := p.redial(); derr != nil {
 				return fmt.Errorf("redial after publish failure: %w", derr)
 			}
@@ -360,7 +362,7 @@ func (p *ReliablePublisher) watch(conn *amqp.Connection, ch *amqp.Channel) {
 		err = errors.New("closed without an AMQP error")
 	}
 	p.logger.Warn("publisher connection lost, reconnecting",
-		zap.String("exchange", p.cfg.Exchange), zap.Error(err))
+		slog.String("exchange", p.cfg.Exchange), dxlog.Err(err))
 	p.reconnect()
 }
 
@@ -377,11 +379,11 @@ func (p *ReliablePublisher) reconnect() {
 		}
 		err := p.redial()
 		if err == nil {
-			p.logger.Info("publisher reconnected", zap.String("exchange", p.cfg.Exchange))
+			p.logger.Info("publisher reconnected", slog.String("exchange", p.cfg.Exchange))
 			return
 		}
 		p.logger.Warn("publisher reconnect failed",
-			zap.String("exchange", p.cfg.Exchange), zap.Error(err), zap.Duration("backoff", backoff))
+			slog.String("exchange", p.cfg.Exchange), dxlog.Err(err), slog.Duration("backoff", backoff))
 		if backoff < maxBackoff {
 			backoff *= 2
 			if backoff > maxBackoff {

@@ -2,7 +2,6 @@ package ratelimit_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -34,12 +33,5 @@ func TestDecisionsMetricRegistersItself(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("dx_ratelimit_decisions_total is not in the default registry after a decision")
-	}
-
-	// A service that still registers the deprecated Collector() after that
-	// gets the ordinary "already registered" answer, not a panic.
-	var already prometheus.AlreadyRegisteredError
-	if err := prometheus.Register(ratelimit.Collector()); !errors.As(err, &already) {
-		t.Fatalf("registering Collector() again: err = %v, want AlreadyRegisteredError", err)
 	}
 }

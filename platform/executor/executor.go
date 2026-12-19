@@ -43,7 +43,6 @@ import (
 	"runtime/debug"
 	"sync"
 
-	"github.com/datakaveri/dx-common-go/internal/logging"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
@@ -72,26 +71,20 @@ type Executor struct {
 
 // New builds an Executor that reports a panicking task to log.
 //
-// Pass the platform logger that bootstrap installs, which is what a service
-// wants:
+// Pass the platform logger that bootstrap installs, or nil for slog.Default:
 //
-//	exec := executor.New(slog.Default())
-//
-// It takes a *slog.Logger. Until roadmap Phase 5 it also takes a *zap.Logger,
-// so services on dev that pass one keep compiling (dx-agent-runtime-go does);
-// the zap logger's lines go through the platform pipeline like any other. A
-// nil logger of either type means slog.Default. A bare nil does not compile:
-// Go cannot tell which of the two logger types it is.
-func New[L logging.Compat](log L) *Executor {
+//	exec := executor.New(app.Logger)
+func New(log *slog.Logger) *Executor {
+	if log == nil {
+		log = slog.Default()
+	}
 	// context.Background, deliberately: these tasks outlive the request that
 	// started them, so deriving from a request context would cancel them the
 	// moment the response is written — which is the bug that makes people reach
 	// for `go func()` with a detached context in the first place.
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Executor{
-		// ToSlog turns a nil logger into slog.Default and a zap logger into
-		// a slog one, so the rest of this package only ever sees slog.
-		log:     logging.ToSlog(log),
+		log:     log,
 		ctx:     ctx,
 		cancel:  cancel,
 		drained: make(chan struct{}),

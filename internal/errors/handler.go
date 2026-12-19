@@ -3,8 +3,6 @@ package errors
 import (
 	"encoding/json"
 	"net/http"
-
-	"github.com/gin-gonic/gin"
 )
 
 // DxErrorResponse is the JSON body returned for all error responses.
@@ -15,8 +13,7 @@ type DxErrorResponse struct {
 	Errors []string `json:"errors,omitempty"`
 }
 
-// toResponse builds the wire representation shared by WriteError and
-// WriteGinError.
+// toResponse builds the wire representation shared by WriteError.
 func toResponse(err DxError) DxErrorResponse {
 	return DxErrorResponse{
 		Type:   err.URN(),
@@ -36,14 +33,7 @@ func WriteError(w http.ResponseWriter, err DxError) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-// WriteGinError is the gin equivalent of WriteError: it serialises err as
-// JSON, writes the response, and aborts the gin handler chain so downstream
-// handlers don't run.
-func WriteGinError(c *gin.Context, err DxError) {
-	c.AbortWithStatusJSON(err.HTTPStatus(), toResponse(err))
-}
-
-// GlobalErrorHandler is a chi middleware that recovers from panics that are
+// GlobalErrorHandler is an HTTP middleware that recovers from panics that are
 // of type DxError and writes a structured JSON response. Non-DxError panics
 // are re-panicked so they can be caught by a separate recovery middleware.
 func GlobalErrorHandler(next http.Handler) http.Handler {

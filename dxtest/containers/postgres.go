@@ -12,6 +12,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"sort"
@@ -22,11 +23,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	pgtc "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"go.uber.org/zap"
 
-	dxmigrate "github.com/datakaveri/dx-common-go/database/postgres/migrate"
-
-	dxclient "github.com/datakaveri/dx-common-go/database/postgres/client"
+	dxmigrate "github.com/datakaveri/dx-common-go/platform/database/migrate"
 )
 
 // PostgresHandle is a ready-to-use Postgres connection for a test.
@@ -94,18 +92,22 @@ func Postgres(t *testing.T, opts ...Option) *PostgresHandle {
 	}
 
 	if cfg.migrations != nil {
-		if err := dxmigrate.Run(dxmigrate.Config{
+		if err := dxmigrate.Run(context.Background(), dxmigrate.Config{
 			Mode:      dxmigrate.ModeMigrate,
 			DSN:       dsn,
 			TableName: "schema_migrations_dxtest",
-		}, cfg.migrations, cfg.migrationsDir, zap.NewNop()); err != nil {
+		}, cfg.migrations, cfg.migrationsDir, slog.New(slog.DiscardHandler)); err != nil {
 			t.Fatalf("dxtest/containers: apply migrations: %v", err)
 		}
 	}
 
-	pool, err := dxclient.NewPool(dxclient.Config{DSN: dsn})
+	pool, err := pgxpool.New(context.Background(), dsn)
 	if err != nil {
 		t.Fatalf("dxtest/containers: connect pool: %v", err)
+	}
+	if err := pool.Ping(context.Background()); err != nil {
+		pool.Close()
+		t.Fatalf("dxtest/containers: ping pool: %v", err)
 	}
 	t.Cleanup(pool.Close)
 

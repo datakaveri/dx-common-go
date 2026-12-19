@@ -25,13 +25,11 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
-	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
 
-	"github.com/datakaveri/dx-common-go/internal/logging"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 )
 
@@ -69,11 +67,7 @@ type Registrar func(*grpc.Server)
 type Options struct {
 	// Log receives the server's own lines. Leave it nil: the server then logs
 	// to the platform logger that bootstrap installs (App.Logger).
-	//
-	// Deprecated: a non-nil *zap.Logger still works, through the bridge, so
-	// services that set it keep compiling. It becomes an optional
-	// *slog.Logger once no service sets a zap logger here (roadmap Phase 5).
-	Log *zap.Logger
+	Log *slog.Logger
 
 	// Workload verifies WHICH SERVICE is calling (ADR-06). Nil disables the
 	// check, which is the shipped default until P0-2 stage 3.
@@ -101,7 +95,10 @@ func New(cfg Config, opts Options, register ...Registrar) (*Server, error) {
 	if cfg.Port <= 0 {
 		return nil, fmt.Errorf("grpc server: port is required")
 	}
-	log := logging.ToSlog(opts.Log)
+	log := opts.Log
+	if log == nil {
+		log = slog.Default()
+	}
 
 	maxRecv := cfg.MaxRecvMsgSize
 	if maxRecv <= 0 {

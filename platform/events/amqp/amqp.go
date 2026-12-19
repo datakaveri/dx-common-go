@@ -51,9 +51,7 @@ import (
 
 	"github.com/google/uuid"
 	amqp091 "github.com/rabbitmq/amqp091-go"
-	"go.uber.org/zap"
 
-	"github.com/datakaveri/dx-common-go/internal/logging"
 	dxmq "github.com/datakaveri/dx-common-go/internal/messaging/rabbitmq"
 	"github.com/datakaveri/dx-common-go/platform/events"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
@@ -156,16 +154,12 @@ func Open(cfg Config) (*Bus, error) {
 	}, nil
 }
 
-// WithLogger sets the logger used for consumer-side reporting. Without it the
-// bus logs to the platform logger that bootstrap installs (App.Logger), which
-// is what a service wants: do not call it.
-//
-// Deprecated: kept so services that pass a *zap.Logger keep compiling; a
-// method cannot take both logger types. It takes an optional *slog.Logger once
-// no service calls it with zap (roadmap Phase 5).
-func (b *Bus) WithLogger(l *zap.Logger) *Bus {
+// WithLogger sets the logger used for consumer-side reporting. Without it (or
+// with a nil logger) the bus logs to the platform logger that bootstrap
+// installs (slog.Default).
+func (b *Bus) WithLogger(l *slog.Logger) *Bus {
 	if l != nil {
-		b.log = logging.ToSlog(l)
+		b.log = l
 	}
 	return b
 }
@@ -267,7 +261,7 @@ func (b *Bus) SubscribeWith(sub events.Subscription, h events.Handler) error {
 		ConsumerTag:   group,
 		PrefetchCount: b.cfg.Prefetch,
 		MaxAttempts:   b.cfg.MaxAttempts,
-		Logger:        logging.ToZap(b.log),
+		Logger:        b.log,
 		// Setup runs on every (re)connect, so the topology is re-declared
 		// after a broker restart that lost it. Declaration is idempotent.
 		Setup: func(ch *amqp091.Channel) error {

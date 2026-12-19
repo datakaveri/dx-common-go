@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/internal/logging"
 	"github.com/datakaveri/dx-common-go/platform/executor"
 	"github.com/datakaveri/dx-common-go/platform/observability/log/logtest"
 )
@@ -157,15 +156,15 @@ func TestPanicIsLoggedBeforeShutdownReturns(t *testing.T) {
 
 // TestNewAcceptsAZapLogger: services on dev still hand New a *zap.Logger
 // (dx-agent-runtime-go does). Until roadmap Phase 5 that must compile, and the
-// executor's lines must still reach the platform logger.
-func TestNewAcceptsAZapLogger(t *testing.T) {
+// New(nil) falls back to slog.Default so callers without an explicit logger
+// still have panics recorded.
+func TestNewNilUsesDefaultLogger(t *testing.T) {
 	platformLog, rec := logtest.New(t)
-	// A zap logger writing into platformLog, as bootstrap's App.Log is. This
-	// file does not import zap itself: the lint ratchet keeps zap out of new
-	// files, and the type only has to reach New.
-	zapLog := logging.ToZap(platformLog) //nolint:staticcheck // the deprecated zap bridge is what this test checks
+	prev := slog.Default()
+	slog.SetDefault(platformLog)
+	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	e := executor.New(zapLog)
+	e := executor.New(nil)
 	if err := e.Go("panicky", func(context.Context) { panic("boom") }); err != nil {
 		t.Fatalf("Go: %v", err)
 	}
@@ -173,7 +172,7 @@ func TestNewAcceptsAZapLogger(t *testing.T) {
 		t.Fatalf("Shutdown: %v", err)
 	}
 	if !panicLogged(rec, "panicky") {
-		t.Errorf("the panic was not logged through the zap logger; lines: %v", rec.Lines())
+		t.Errorf("the panic was not logged through slog.Default; lines: %v", rec.Lines())
 	}
 }
 

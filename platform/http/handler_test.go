@@ -13,7 +13,6 @@ import (
 	httpx "github.com/datakaveri/dx-common-go/platform/http"
 	"github.com/datakaveri/dx-common-go/platform/paging"
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
-	"github.com/datakaveri/dx-common-go/response"
 )
 
 const urns = httpx.URNSpace("acl")
@@ -40,39 +39,30 @@ type item struct {
 	Name string `json:"name"`
 }
 
-// TestEnvelope_MatchesServiceWriterByteForByte is the migration-critical test.
-//
-// Every DX client already parses what response.ServiceWriter emits. If the new
-// adapter renders anything different, the handler migration is a silent
-// breaking change on every endpoint at once.
-func TestEnvelope_MatchesServiceWriterByteForByte(t *testing.T) {
-	sw := response.NewServiceWriter("urn:dx:acl:")
-
+// TestEnvelope_MatchesDXWireShape pins the exact DX JSON envelope bytes that
+// clients parse for success, created, and paginated responses.
+func TestEnvelope_MatchesDXWireShape(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		old := httptest.NewRecorder()
-		sw.Success(old, []item{{Name: "a"}}, "Success", "fetched")
-
+		want := `{"type":"urn:dx:acl:success","title":"Success","detail":"fetched","result":[{"name":"a"}]}`
 		h := httpx.Handle(func(context.Context, httpx.None) ([]item, error) {
 			return []item{{Name: "a"}}, nil
 		}, httpx.WithURNs(urns), httpx.WithMessage("Success", "fetched"))
 		nu := run(h, httptest.NewRequest(http.MethodGet, "/x", nil))
 
-		if body(nu) != body(old) {
-			t.Errorf("envelope drift\n old: %s\n new: %s", body(old), body(nu))
+		if body(nu) != want {
+			t.Errorf("envelope drift\n want: %s\n  got: %s", want, body(nu))
 		}
 	})
 
 	t.Run("created", func(t *testing.T) {
-		old := httptest.NewRecorder()
-		sw.Created(old, item{Name: "a"}, "Created")
-
+		want := `{"type":"urn:dx:acl:created","title":"Created","result":{"name":"a"}}`
 		h := httpx.Handle(func(context.Context, httpx.None) (httpx.Created[item], error) {
 			return httpx.Created[item]{Value: item{Name: "a"}}, nil
 		}, httpx.WithURNs(urns), httpx.WithMessage("Created", ""))
 		nu := run(h, httptest.NewRequest(http.MethodPost, "/x", nil))
 
-		if body(nu) != body(old) {
-			t.Errorf("envelope drift\n old: %s\n new: %s", body(old), body(nu))
+		if body(nu) != want {
+			t.Errorf("envelope drift\n want: %s\n  got: %s", want, body(nu))
 		}
 		if nu.Code != http.StatusCreated {
 			t.Errorf("status = %d, want 201", nu.Code)
@@ -80,16 +70,14 @@ func TestEnvelope_MatchesServiceWriterByteForByte(t *testing.T) {
 	})
 
 	t.Run("paginated", func(t *testing.T) {
-		old := httptest.NewRecorder()
-		sw.PaginatedInfo(old, []item{{Name: "a"}}, paging.NewInfo(1, 20, 42), "Success", "")
-
+		want := `{"type":"urn:dx:acl:success","title":"Success","result":[{"name":"a"}],"paginationInfo":{"page":1,"size":20,"totalCount":42,"totalPages":3,"hasNext":true,"hasPrevious":false}}`
 		h := httpx.Handle(func(context.Context, httpx.None) (paging.Page[item], error) {
 			return paging.NewPage([]item{{Name: "a"}}, paging.NewRequest(1, 20), 42), nil
 		}, httpx.WithURNs(urns), httpx.WithMessage("Success", ""))
 		nu := run(h, httptest.NewRequest(http.MethodGet, "/x", nil))
 
-		if body(nu) != body(old) {
-			t.Errorf("envelope drift\n old: %s\n new: %s", body(old), body(nu))
+		if body(nu) != want {
+			t.Errorf("envelope drift\n want: %s\n  got: %s", want, body(nu))
 		}
 	})
 }

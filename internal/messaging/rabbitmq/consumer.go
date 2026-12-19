@@ -1,12 +1,12 @@
 package rabbitmq
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"sync"
 
-	"go.uber.org/zap"
-
-	"github.com/datakaveri/dx-common-go/internal/logging"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // Consume starts consuming messages from queue in a background goroutine.
@@ -34,20 +34,23 @@ func (c *Client) Consume(queue string, handler func([]byte) error) (*ConsumerHan
 	handle.wg.Add(1)
 
 	logger := c.cfg.Logger
-	logger = logging.AsZap(logger) // nil: the platform logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 
 	go func() {
 		defer handle.wg.Done()
+		ctx := context.Background()
 		for d := range deliveries {
 			if err := handler(d.Body); err != nil {
 				// Nack without requeue so poison messages don't loop forever.
 				if nerr := d.Nack(false, false); nerr != nil {
-					logger.Warn("rabbitmq: nack failed; delivery state unknown",
-						zap.String("queue", queue), zap.Error(nerr))
+					logger.WarnContext(ctx, "rabbitmq: nack failed; delivery state unknown",
+						slog.String("queue", queue), dxlog.Err(nerr))
 				}
 			} else if aerr := d.Ack(false); aerr != nil {
-				logger.Warn("rabbitmq: ack failed; message may be redelivered",
-					zap.String("queue", queue), zap.Error(aerr))
+				logger.WarnContext(ctx, "rabbitmq: ack failed; message may be redelivered",
+					slog.String("queue", queue), dxlog.Err(aerr))
 			}
 		}
 	}()

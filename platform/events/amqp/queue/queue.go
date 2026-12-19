@@ -27,7 +27,6 @@ import (
 
 	amqp091 "github.com/rabbitmq/amqp091-go"
 
-	"github.com/datakaveri/dx-common-go/internal/logging"
 	dxmq "github.com/datakaveri/dx-common-go/internal/messaging/rabbitmq"
 )
 
@@ -218,9 +217,7 @@ func NewConsumer(cfg ConsumerConfig) *Consumer {
 		// DeadLetter. A service that owns its queue counts its own attempts.
 	}
 	if cfg.Logger != nil {
-		// The runner still logs through zap inside the SDK; nil leaves it on
-		// the platform logger, as for every other caller.
-		rc.Logger = logging.ToZap(cfg.Logger)
+		rc.Logger = cfg.Logger
 	}
 	return &Consumer{runner: dxmq.NewConsumerRunner(rc)}
 }
@@ -287,7 +284,7 @@ type Publisher struct {
 func NewPublisher(cfg PublisherConfig) (*Publisher, error) {
 	pc := dxmq.PublisherConfig{URL: cfg.URL, Confirms: cfg.Confirms}
 	if cfg.Logger != nil {
-		pc.Logger = logging.ToZap(cfg.Logger)
+		pc.Logger = cfg.Logger
 	}
 	p, err := dxmq.NewReliablePublisher(pc)
 	if err != nil {

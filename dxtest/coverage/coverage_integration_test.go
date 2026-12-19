@@ -27,7 +27,6 @@ import (
 	"testing"
 	"time"
 
-	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -38,14 +37,14 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
-	grpcclient "github.com/datakaveri/dx-common-go/grpc/client"
-	dxmq "github.com/datakaveri/dx-common-go/messaging/rabbitmq"
-	httpx "github.com/datakaveri/dx-common-go/platform/http"
-	"github.com/datakaveri/dx-common-go/platform/observability/health"
-
 	dxcache "github.com/datakaveri/dx-common-go/platform/cache/redis"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
+	"github.com/datakaveri/dx-common-go/platform/events"
+	amqpbus "github.com/datakaveri/dx-common-go/platform/events/amqp"
+	grpcclient "github.com/datakaveri/dx-common-go/platform/grpc/client"
 	grpcserver "github.com/datakaveri/dx-common-go/platform/grpc/server"
+	httpx "github.com/datakaveri/dx-common-go/platform/http"
+	"github.com/datakaveri/dx-common-go/platform/observability/health"
 
 	"github.com/datakaveri/dx-common-go/dxtest/containers"
 )
@@ -203,45 +202,38 @@ func TestCoverage_GRPCServerSpan(t *testing.T) {
 	assert.True(t, hasSpanKind(spans, trace.SpanKindClient), "no gRPC CLIENT span — grpc/client.Dial's otelgrpc StatsHandler is not wired")
 }
 
-// TestCoverage_RabbitMQProducerConsumerSpans is the messaging/rabbitmq
-// boundary: ReliablePublisher.Publish starts a PRODUCER span and injects
-// traceparent into the message headers; ConsumerRunner.dispatch extracts it
-// and starts a CONSUMER span as its child — this is what makes a job's trace
-// survive the hop across the broker (the exact defect this session found and
-// fixed in dx-dataplane-ogc-go's worker: the spans existed, but the process
-// never called observability.Init, so they went to a no-op tracer).
+// TestCoverage_RabbitMQProducerConsumerSpans is the platform/events/amqp
+// boundary: Bus.Publish starts a PRODUCER span and injects traceparent into
+// the message headers; Bus.Subscribe extracts it and starts a CONSUMER span as
+// its child — proving a trace survives the hop across the broker.
 func TestCoverage_RabbitMQProducerConsumerSpans(t *testing.T) {
 	exp := startTracing(t)
 
 	url := containers.RabbitMQURL(t)
-	queue := "coverage.rmq." + t.Name()
+	exchange := "coverage.ex." + t.Name()
+	topic := "coverage.topic"
+
+	bus, err := amqpbus.Open(amqpbus.Config{URL: url, Exchange: exchange})
+	require.NoError(t, err)
+	defer bus.Close()
+
+	require.NoError(t, bus.WaitConnected(context.Background()))
 
 	received := make(chan struct{}, 1)
-	runnerCtx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	runner := dxmq.NewConsumerRunner(dxmq.ConsumerConfig{
-		URL:         url,
-		Queue:       queue,
-		ConsumerTag: "coverage-test",
-		Setup: func(ch *amqp.Channel) error {
-			_, err := ch.QueueDeclare(queue, false, true, false, false, nil)
-			return err
-		},
-	})
-	go runner.Run(runnerCtx, func(ctx context.Context, d dxmq.Delivery) dxmq.Outcome {
+	require.NoError(t, bus.Subscribe(topic, "coverage-group", func(context.Context, events.Event) error {
 		received <- struct{}{}
-		return dxmq.Ack
-	})
+		return nil
+	}))
 
-	require.Eventually(t, runner.IsConnected, 10*time.Second, 50*time.Millisecond,
-		"consumer never connected — is the RabbitMQ container reachable?")
+	require.Eventually(t, func() bool {
+		return bus.Check(context.Background()) == nil
+	}, 10*time.Second, 50*time.Millisecond, "consumer never connected — is the RabbitMQ container reachable?")
 
-	pub, err := dxmq.NewReliablePublisher(dxmq.PublisherConfig{URL: url})
-	require.NoError(t, err)
-
-	// Default exchange, routing key == queue name: no exchange declare needed.
-	require.NoError(t, pub.Publish(context.Background(), "", queue, []byte("coverage"), dxmq.PublishOptions{}))
+	require.NoError(t, bus.Publish(context.Background(), topic, events.Event{
+		ID:      "coverage-1",
+		Type:    topic,
+		Payload: []byte(`{"ok":true}`),
+	}))
 
 	select {
 	case <-received:
@@ -249,18 +241,14 @@ func TestCoverage_RabbitMQProducerConsumerSpans(t *testing.T) {
 		t.Fatal("message was never delivered to the consumer")
 	}
 
-	// The handler signals BEFORE it returns, and dispatch ends the consumer
-	// span in a defer after the handler returns — so the span is exported a
-	// moment after `received`. Wait for it rather than racing it; the assert
-	// below still fails (with its message) if it never arrives.
 	var spans tracetest.SpanStubs
 	assert.Eventually(t, func() bool {
 		spans = exp.GetSpans()
 		return hasSpanKind(spans, trace.SpanKindConsumer)
 	}, 5*time.Second, 10*time.Millisecond)
 
-	assert.True(t, hasSpanKind(spans, trace.SpanKindProducer), "no producer span — ReliablePublisher.Publish is not starting one")
-	assert.True(t, hasSpanKind(spans, trace.SpanKindConsumer), "no consumer span — ConsumerRunner.dispatch is not starting one")
+	assert.True(t, hasSpanKind(spans, trace.SpanKindProducer), "no producer span — amqp.Bus.Publish is not starting one")
+	assert.True(t, hasSpanKind(spans, trace.SpanKindConsumer), "no consumer span — amqp.Bus.Subscribe is not starting one")
 
 	var producerTID, consumerTID trace.TraceID
 	for _, s := range spans {

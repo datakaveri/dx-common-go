@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
-	"go.uber.org/zap"
 
-	"github.com/datakaveri/dx-common-go/internal/logging"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
 
 // Delivery is re-exported so handlers need not import amqp directly.
@@ -37,7 +37,7 @@ type ConsumerConfig struct {
 	Queue         string
 	ConsumerTag   string
 	PrefetchCount int
-	Logger        *zap.Logger
+	Logger        *slog.Logger
 	// Setup declares the topology (exchanges, queues, bindings) on every
 	// (re)connect, before consuming begins. Required.
 	Setup func(ch *amqp.Channel) error
@@ -66,7 +66,7 @@ type ConsumerConfig struct {
 // only the topology Setup and a Handler returning an Outcome.
 type ConsumerRunner struct {
 	cfg    ConsumerConfig
-	logger *zap.Logger
+	logger *slog.Logger
 
 	attemptsMu sync.Mutex
 	attempts   map[string]int
@@ -83,7 +83,9 @@ type ConsumerRunner struct {
 // NewConsumerRunner constructs a runner. No network IO until Run is called.
 func NewConsumerRunner(cfg ConsumerConfig) *ConsumerRunner {
 	logger := cfg.Logger
-	logger = logging.AsZap(logger) // nil: the platform logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 	return &ConsumerRunner{cfg: cfg, logger: logger, attempts: make(map[string]int), done: make(chan struct{})}
 }
 
@@ -101,8 +103,8 @@ func (r *ConsumerRunner) Run(ctx context.Context, handler Handler) {
 		if ctx.Err() != nil {
 			return
 		}
-		r.logger.Warn("consumer dropped, will reconnect",
-			zap.String("queue", r.cfg.Queue), zap.Error(err), zap.Duration("backoff", backoff))
+		r.logger.WarnContext(ctx, "consumer dropped, will reconnect",
+			slog.String("queue", r.cfg.Queue), dxlog.Err(err), slog.Duration("backoff", backoff))
 		select {
 		case <-ctx.Done():
 			return
@@ -162,7 +164,7 @@ func (r *ConsumerRunner) runOnce(ctx context.Context, handler Handler) error {
 	if err != nil {
 		return fmt.Errorf("start consuming: %w", err)
 	}
-	r.logger.Info("consumer connected", zap.String("queue", r.cfg.Queue))
+	r.logger.InfoContext(ctx, "consumer connected", slog.String("queue", r.cfg.Queue))
 
 	// Publish connection state only once consuming has actually started: a
 	// dialled channel that never reached Consume is not delivering anything,
@@ -238,17 +240,17 @@ func (r *ConsumerRunner) dispatch(ctx context.Context, d Delivery, handler Handl
 	defer span.End()
 
 	if r.cfg.Dedup != nil && r.cfg.Dedup.Seen(d.MessageId) {
-		r.logger.Info("duplicate delivery, acking without reprocessing", zap.String("messageId", d.MessageId))
+		r.logger.InfoContext(ctx, "duplicate delivery, acking without reprocessing", slog.String("message_id", d.MessageId))
 		if err := d.Ack(false); err != nil {
-			r.logger.Warn("ack failed; message may be redelivered", zap.Error(err))
+			r.logger.WarnContext(ctx, "ack failed; message may be redelivered", dxlog.Err(err))
 		}
 		return
 	}
 
 	outcome := handler(ctx, d)
 	if outcome == Requeue && r.attemptExceeded(d.MessageId) {
-		r.logger.Warn("max attempts exceeded, dead-lettering instead of requeuing",
-			zap.String("messageId", d.MessageId), zap.Int("maxAttempts", r.cfg.MaxAttempts))
+		r.logger.WarnContext(ctx, "max attempts exceeded, dead-lettering instead of requeuing",
+			slog.String("message_id", d.MessageId), slog.Int("max_attempts", r.cfg.MaxAttempts))
 		outcome = DeadLetter
 	}
 
@@ -261,7 +263,7 @@ func (r *ConsumerRunner) dispatch(ctx context.Context, d Delivery, handler Handl
 	switch outcome {
 	case Ack:
 		if err := d.Ack(false); err != nil {
-			r.logger.Warn("ack failed; message may be redelivered", zap.Error(err))
+			r.logger.WarnContext(ctx, "ack failed; message may be redelivered", dxlog.Err(err))
 		}
 		if r.cfg.Dedup != nil {
 			r.cfg.Dedup.Mark(d.MessageId)
@@ -269,11 +271,11 @@ func (r *ConsumerRunner) dispatch(ctx context.Context, d Delivery, handler Handl
 		r.forgetAttempts(d.MessageId)
 	case Requeue:
 		if err := d.Nack(false, true); err != nil {
-			r.logger.Warn("nack(requeue) failed; delivery state unknown", zap.Error(err))
+			r.logger.WarnContext(ctx, "nack(requeue) failed; delivery state unknown", dxlog.Err(err))
 		}
 	case DeadLetter:
 		if err := d.Nack(false, false); err != nil {
-			r.logger.Warn("nack(dead-letter) failed; delivery state unknown", zap.Error(err))
+			r.logger.WarnContext(ctx, "nack(dead-letter) failed; delivery state unknown", dxlog.Err(err))
 		}
 		r.forgetAttempts(d.MessageId)
 	}

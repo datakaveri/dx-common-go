@@ -111,48 +111,11 @@ linters:
               desc: "use platform/cache (Cache, NS, Mutex, Limiter); Redis is an implementation detail. See PLATFORM-ARCHITECTURE.md §5.2."
 
         # ── Logging (ADR-0001) ────────────────────────────────────────────
-        # The SDK logs through log/slog to the pipeline in
-        # platform/observability/log. zap remains only in the deprecated
-        # bridge (logging/) and in the files below, which still have a zap
-        # type in a public signature or are legacy packages deleted in Phase 6.
-        # THIS LIST ONLY SHRINKS: a file leaves it when its zap goes, and a
-        # new file never joins it.
-        zap-only-in-bridge:
+        # The SDK logs exclusively through log/slog via platform/observability/log.
+        # zap and the legacy bridge were removed in Phase 6; zero files may import zap.
+        no-zap:
           files:
             - "$all"
-            - "!**/logging/**"
-            - "!**/examples/**"
-            - "!**/auditing/publisher.go"
-            - "!**/auth/appid/revocation.go"
-            - "!**/auth/appid/revocation_test.go"
-            - "!**/database/elasticsearch/indexing/worker.go"
-            - "!**/database/postgres/client/client_integration_test.go"
-            - "!**/database/postgres/client/slowquerytracer.go"
-            - "!**/database/postgres/client/slowquerytracer_test.go"
-            - "!**/database/postgres/migrate/migrate.go"
-            - "!**/dxtest/containers/postgres.go"
-            - "!**/httpserver/server.go"
-            - "!**/httpserver/server_test.go"
-            - "!**/messaging/outbox/dispatcher.go"
-            - "!**/messaging/rabbitmq/config.go"
-            - "!**/messaging/rabbitmq/consumer.go"
-            - "!**/messaging/rabbitmq/reliable_publisher.go"
-            - "!**/messaging/rabbitmq/runner.go"
-            - "!**/middleware/audit.go"
-            - "!**/middleware/ginadapter_test.go"
-            - "!**/middleware/logging.go"
-            - "!**/middleware/middleware_test.go"
-            - "!**/middleware/recovery.go"
-            - "!**/middleware/standard.go"
-            - "!**/middleware/tracing.go"
-            - "!**/notify/email/email.go"
-            - "!**/notify/email/sender.go"
-            - "!**/platform/authz/client/shadow.go"
-            - "!**/platform/bootstrap/bootstrap.go"
-            - "!**/platform/events/amqp/amqp.go"
-            - "!**/platform/grpc/server/server.go"
-            - "!**/platform/http/requestlog_test.go"
-            - "!**/platform/http/router.go"
           deny:
             - pkg: go.uber.org/zap
               desc: "log through log/slog; the logger is App.Logger, or slog.Default where none is passed. See platform/observability/log and ADR-0001."
@@ -208,12 +171,6 @@ linters:
           - errcheck
           - gosec
         path: _test\.go
-      # The SDK's own packages use the deprecated zap bridge to keep their
-      # deprecated signatures working; services, which should move off it,
-      # still get the warning.
-      - linters:
-          - staticcheck
-        text: "SA1019: github.com/datakaveri/dx-common-go/(internal/)?logging"
       # Tests log through slog.Default on purpose: it is the platform logger
       # the code under test falls back to.
       - linters:
