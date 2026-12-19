@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/datakaveri/dx-common-go/dxtest/keycloak"
+	keycloak "github.com/datakaveri/dx-common-go/internal/testkeycloak"
 	"github.com/datakaveri/dx-common-go/internal/transport/headers"
 	"github.com/datakaveri/dx-common-go/platform/authz/check"
 	"github.com/datakaveri/dx-common-go/platform/authz/policy"

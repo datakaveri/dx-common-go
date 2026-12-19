@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/datakaveri/dx-common-go/platform/cache"
 	"github.com/datakaveri/dx-common-go/platform/config"
@@ -128,8 +127,8 @@ func TestCustomProfileInAFewLines(t *testing.T) {
 	p3dx := profile.Plain().Named("p3dx").Describe("P3DX governance services").
 		Enable(stack.API, "envelope").
 		Enable(stack.Identity, "keycloak").
-		Enable(stack.Events, "rabbitmq")
-	if p3dx.Name() != "p3dx" || p3dx.Default(stack.Events) != "rabbitmq" || p3dx.Default(stack.API) != "envelope" {
+		Enable(stack.Events, "memory")
+	if p3dx.Name() != "p3dx" || p3dx.Default(stack.Events) != "memory" || p3dx.Default(stack.API) != "envelope" {
 		t.Errorf("custom profile = %s %s %s", p3dx.Name(), p3dx.Default(stack.Events), p3dx.Default(stack.API))
 	}
 	if profile.Plain().Default(stack.Events) != "" {
@@ -140,20 +139,19 @@ func TestCustomProfileInAFewLines(t *testing.T) {
 // TestBlocksAreValidated: each infrastructure driver refuses an incomplete
 // settings block before anything is opened, and says what to set. (Moved here
 // from bootstrap's tests, which use light test drivers. The opt-in drivers
-// are tested in their own packages, so this package's tests link none of
+// are tested in their own driver modules, so this package's tests link none of
 // their libraries.)
 func TestBlocksAreValidated(t *testing.T) {
-	plan, err := stack.Resolve(profile.DX(), source(t, "stack:\n  events: rabbitmq\n"))
+	plan, err := stack.Resolve(profile.DX(), source(t, "stack:\n  events: memory\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = plan.CheckConfig(source(t, "workload_verifier:\n  enforcement: \"off\"\n"))
 	if err == nil {
-		t.Fatal("an empty postgres and rabbitmq configuration passed")
+		t.Fatal("an empty postgres configuration passed")
 	}
 	for _, want := range []string{
-		"database: postgres", "dsn is required", "database: off", // the hint for the 8 services without one
-		"events: rabbitmq", "url is required",
+		"database: postgres", "dsn is required", "database: off", // the hint for the services without one
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error lacks %q:\n%s", want, err)
@@ -258,10 +256,11 @@ func TestDXIdentityOptionalCheck(t *testing.T) {
 // than "not a driver"; Enable in code panics with the same advice.
 func TestOptInDriverAskedForWithoutImport(t *testing.T) {
 	for _, c := range []struct{ yaml, pkg string }{
-		{"stack:\n  cache: redis\n", "platform/profile/redisdriver"},
-		{"stack:\n  storage: minio\n", "platform/profile/s3driver"},
-		{"stack:\n  storage: s3\n", "platform/profile/s3driver"},
-		{"stack:\n  search: elasticsearch\n", "platform/profile/elasticdriver"},
+		{"stack:\n  events: rabbitmq\n", "drivers/amqp"},
+		{"stack:\n  cache: redis\n", "drivers/redis"},
+		{"stack:\n  storage: minio\n", "drivers/s3"},
+		{"stack:\n  storage: s3\n", "drivers/s3"},
+		{"stack:\n  search: elasticsearch\n", "drivers/elastic"},
 	} {
 		_, err := stack.Resolve(profile.DX(), source(t, c.yaml))
 		if err == nil || !strings.Contains(err.Error(), "does not link in") || !strings.Contains(err.Error(), c.pkg) {
@@ -272,24 +271,22 @@ func TestOptInDriverAskedForWithoutImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"redis (opt-in)", "minio (opt-in)", "s3 (opt-in)", "elasticsearch (opt-in)"} {
+	for _, want := range []string{"rabbitmq (opt-in)", "redis (opt-in)", "minio (opt-in)", "s3 (opt-in)", "elasticsearch (opt-in)"} {
 		if !strings.Contains(plan.String(), want) {
 			t.Errorf("table lacks %q:\n%s", want, plan)
 		}
 	}
 	defer func() {
-		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "s3driver") {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "drivers/s3") {
 			t.Errorf("Enable of an opt-in driver not added: recover = %v", r)
 		}
 	}()
 	profile.Plain().Enable(stack.Storage, "minio")
 }
 
-// TestProfileLinksNoHeavyLibrary keeps the reason for the opt-in packages
-// true: package profile must not pull in the Redis, AWS or Elasticsearch
-// clients (together about 33 MB of every service binary), and neither may
-// its tests: go mod tidy records checksums for a dependency's test imports,
-// so they would land in every service's go.sum.
+// TestProfileLinksNoHeavyLibrary keeps the reason for the separate driver
+// modules true: package profile and its tests must not pull in RabbitMQ,
+// Redis, AWS, Elasticsearch, or Testcontainers.
 func TestProfileLinksNoHeavyLibrary(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go list")
@@ -298,52 +295,9 @@ func TestProfileLinksNoHeavyLibrary(t *testing.T) {
 	if err != nil {
 		t.Skipf("go list unavailable: %v\n%s", err, out)
 	}
-	for _, heavy := range []string{"github.com/redis/", "github.com/aws/", "github.com/elastic/"} {
+	for _, heavy := range []string{"github.com/rabbitmq/", "github.com/redis/", "github.com/aws/", "github.com/elastic/", "github.com/testcontainers/"} {
 		if strings.Contains(string(out), heavy) {
-			t.Errorf("package profile depends on %s…; move the driver that needs it to its own package", heavy)
+			t.Errorf("package profile depends on %s…; move the driver that needs it to its own module", heavy)
 		}
-	}
-}
-
-// An optional RabbitMQ that is down at start-up gives a working bus that
-// keeps connecting (owner decision 2026-12-14), where a required one stops the
-// boot with the host named. Port 1 on loopback refuses at once.
-func TestOptionalRabbitMQConnectsInTheBackground(t *testing.T) {
-	for _, c := range []struct {
-		name, yaml string
-		optional   bool
-	}{
-		{"required", "stack:\n  database: off\n  events: rabbitmq\n", false},
-		{"optional", "stack:\n  database: off\n  events:\n    use: rabbitmq\n    optional: true\n", true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			src := source(t, c.yaml+"rabbitmq:\n  url: amqp://guest:guest@127.0.0.1:1/\n  exchange_name: authz\n")
-			plan, err := stack.Resolve(profile.Plain(), src)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			defer cancel()
-			log := slog.New(slog.DiscardHandler)
-			s, err := stack.Start(ctx, plan, src, log, "svc")
-			if !c.optional {
-				if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1") {
-					t.Fatalf("required broker down: err = %v, want one naming the host", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("optional broker down stopped the start: %v", err)
-			}
-			defer s.Stop(context.Background(), log)
-			v, _ := s.Value(stack.Events)
-			bus, ok := v.(events.Bus)
-			if !ok || bus == nil {
-				t.Fatalf("optional events handle = %T, want a bus that keeps connecting", v)
-			}
-			if err := bus.Publish(context.Background(), "t", events.Event{ID: "x", Type: "t", Payload: []byte(`{}`)}); err == nil {
-				t.Error("publish with no broker reported success")
-			}
-		})
 	}
 }

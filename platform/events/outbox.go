@@ -334,3 +334,8 @@ func (d *Dispatcher) drain(ctx context.Context) (int, error) {
 	}
 	return len(rows), nil
 }
+
+// DrainOnce claims and publishes at most one batch of unsent outbox rows,
+// returning how many rows were claimed. Useful for one-shot drains and
+// deterministic tests.
+func (d *Dispatcher) DrainOnce(ctx context.Context) (int, error) { return d.drain(ctx) }

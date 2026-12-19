@@ -9,7 +9,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
-	"github.com/datakaveri/dx-common-go/internal/grpc/appidpb"
+	"github.com/datakaveri/dx-common-go/apis/appidpb"
 )
 
 // fakeVerifier answers VerifyAppId and records the metadata of each call.

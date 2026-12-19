@@ -15,6 +15,19 @@ consolidates all shared gRPC contracts into `apis/`.
 
 ### Added
 
+- **Nested Go modules (Option 3 layout, v1.0.0 structure):** split all heavy drivers and test helpers into
+  independent nested Go modules so the core module (`github.com/datakaveri/dx-common-go`) and
+  `examples/quickstart` carry **zero** AWS SDK, Elasticsearch, RabbitMQ, Redis, Testcontainers, Gin, or Zap
+  dependencies (PostgreSQL `pgx` + `golang-migrate` stay in core):
+  - `github.com/datakaveri/dx-common-go/drivers/s3` (`s3`, `s3/sts`, `s3.MinIO`, `s3.S3`)
+  - `github.com/datakaveri/dx-common-go/drivers/elastic` (`elastic`, `elastic/{client,indexing,mapping,query,repository}`, `elastic.Elasticsearch`)
+  - `github.com/datakaveri/dx-common-go/drivers/amqp` (`amqp`, `amqp/queue`, `amqp.RabbitMQ`; registers itself with `platform/audit.RegisterOpener` in `init()`)
+  - `github.com/datakaveri/dx-common-go/drivers/redis` (`redis`, `redis.Redis`)
+  - `github.com/datakaveri/dx-common-go/dxtest` (`dxtest/{containers,keycloak,fixtures,coverage,integration/*}`)
+  - `github.com/datakaveri/dx-common-go/platform/profile/dxappid` (isolated because it depends on `apis/appidpb` and `drivers/amqp`)
+  - `examples/quickstart/go.mod` standalone module proving a plain Postgres API requires only core `dx-common-go`.
+- **`platform/audit.RegisterOpener`:** decouples `platform/audit.Open` from `amqp091-go` via driver registration
+  (implemented automatically by `drivers/amqp` on import).
 - **`apis/{appidpb,cataloguepb,creditspb,userpb}`:** moved the four active gRPC protobuf packages unchanged
   from `grpc/*pb` into the standalone `apis` module, preserving exact protobuf service names, RPC names, and
   wire descriptors (pinned in `apis/contract_test.go`).

@@ -1,0 +1,1 @@
+# api-escape-hatches.txt — zero third-party types in this driver module's public API.

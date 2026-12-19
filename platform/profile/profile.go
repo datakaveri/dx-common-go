@@ -54,27 +54,30 @@ import (
 	"github.com/datakaveri/dx-common-go/platform/stack"
 )
 
-// infrastructure is what both built-in profiles offer.
+// infrastructure is what both built-in profiles offer out of the core module.
+// Heavy broker/storage/cache/search drivers live in drivers/* modules and are
+// added with Profile.With(...).
 var infrastructure = []stack.Driver{
 	Postgres,
 	MemoryCache,
-	RabbitMQ, MemoryEvents,
+	MemoryEvents,
 	MemoryStorage,
 	MemorySearch,
 }
 
-// optIn names the drivers kept in their own packages, so the profile can say
-// how to add one when config.yaml asks for it.
+// optIn names the drivers kept in separate drivers/* Go modules, so the
+// profile can say how to add one when config.yaml asks for it.
 func optIn(p stack.Profile) stack.Profile {
 	return p.
-		Suggest(stack.Cache, "redis", howToAdd("redisdriver", "Redis")).
-		Suggest(stack.Storage, "minio", howToAdd("s3driver", "MinIO")).
-		Suggest(stack.Storage, "s3", howToAdd("s3driver", "S3")).
-		Suggest(stack.Search, "elasticsearch", howToAdd("elasticdriver", "Elasticsearch"))
+		Suggest(stack.Events, "rabbitmq", howToAdd("amqp", "RabbitMQ")).
+		Suggest(stack.Cache, "redis", howToAdd("redis", "Redis")).
+		Suggest(stack.Storage, "minio", howToAdd("s3", "MinIO")).
+		Suggest(stack.Storage, "s3", howToAdd("s3", "S3")).
+		Suggest(stack.Search, "elasticsearch", howToAdd("elastic", "Elasticsearch"))
 }
 
 func howToAdd(pkg, driver string) string {
-	return fmt.Sprintf("import \"github.com/datakaveri/dx-common-go/platform/profile/%s\" "+
+	return fmt.Sprintf("import \"github.com/datakaveri/dx-common-go/drivers/%s\" "+
 		"and add it to the profile in main, for example profile.DX().With(%s.%s)", pkg, pkg, driver)
 }
 

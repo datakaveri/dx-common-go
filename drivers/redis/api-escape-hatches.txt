@@ -1,0 +1,2 @@
+# api-escape-hatches.txt — every third-party type drivers/redis's public API may show.
+drivers/redis  Store.Client  hatch  the driver escape hatch for Redis features outside platform/cache

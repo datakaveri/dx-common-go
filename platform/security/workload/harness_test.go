@@ -3,7 +3,7 @@ package workload_test
 import (
 	"testing"
 
-	"github.com/datakaveri/dx-common-go/dxtest/keycloak"
+	keycloak "github.com/datakaveri/dx-common-go/internal/testkeycloak"
 	"github.com/datakaveri/dx-common-go/platform/security/workload/issuer"
 )
 

@@ -21,8 +21,6 @@
 # NOTIFY, COPY, custom types, sqlc's DBTX. One import path, so "who depends on
 # pgx?" is one grep.
 platform/database/sql/pgx  *             hatch  the driver escape hatch (Pool, Tracer, sqlc DBTX)
-# Redis features the cache has no opinion on: streams, Lua, cluster topology.
-platform/cache/redis       Store.Client  hatch  the driver escape hatch for Redis features outside platform/cache
 # gRPC is a protocol, not a hidden driver: generated service code registers on
 # *grpc.Server and speaks codes and metadata. These packages are the gRPC edge.
 platform/grpc              *             hatch  gRPC protocol types (codes, metadata) at the gRPC edge

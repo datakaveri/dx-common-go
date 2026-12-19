@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
-	"net/url"
 	"strings"
 	"time"
 
@@ -13,10 +11,8 @@ import (
 	"github.com/datakaveri/dx-common-go/platform/cache"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 	"github.com/datakaveri/dx-common-go/platform/events"
-	"github.com/datakaveri/dx-common-go/platform/events/amqp"
 	"github.com/datakaveri/dx-common-go/platform/http/middleware"
 	"github.com/datakaveri/dx-common-go/platform/http/style"
-	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 	"github.com/datakaveri/dx-common-go/platform/search"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 	"github.com/datakaveri/dx-common-go/platform/stack"
@@ -58,53 +54,6 @@ var (
 			m := cache.NewMemory()
 			return &stack.Unit{Value: cache.New(m, cache.WithPrefix(env.Service)),
 				Close: func(context.Context) error { return m.Close() }}, nil
-		},
-	}
-
-	// RabbitMQ is the event bus on RabbitMQ. Block `rabbitmq:` (url,
-	// exchange, …); url is required, and the exchange defaults to the
-	// service name. There is no default url: a default would carry
-	// credentials, and a deployment that forgot to set one would silently
-	// try them.
-	RabbitMQ = stack.Driver{
-		Kind: stack.Events, Name: "rabbitmq", Summary: "RabbitMQ",
-		Config: func() any { return new(rabbitConfig) },
-		Open: func(ctx context.Context, env *stack.Env) (*stack.Unit, error) {
-			var rc rabbitConfig
-			if err := env.Config(&rc); err != nil {
-				return nil, err
-			}
-			cfg := rc.Config
-			if cfg.Exchange == "" && cfg.ExchangeName == "" {
-				cfg.Exchange = env.Service
-			}
-			bus, err := amqp.Open(cfg) //nolint:contextcheck // Open takes no context; WaitConnected below uses ctx
-			if err != nil {
-				return nil, fmt.Errorf("rabbitmq: %w", redactURL(err, cfg.URL))
-			}
-			// The publisher redials in the background instead of failing, so
-			// wait for the first connection: a wrong URL must fail the boot.
-			waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			if err := bus.WaitConnected(waitCtx); err != nil {
-				if !env.Optional {
-					_ = bus.Close()
-					return nil, fmt.Errorf("rabbitmq at %s: %w", hostOf(cfg.URL), err)
-				}
-				// Optional: keep the bus. It goes on redialling, publishes
-				// fail until it connects, and its consumers start when it
-				// does; readiness reports it without depending on it.
-				env.Logger.WarnContext(ctx, "rabbitmq not reachable yet — connecting in the background",
-					slog.String("host", hostOf(cfg.URL)), dxlog.Err(err))
-			}
-			check := func(ctx context.Context) error {
-				if !bus.Connected() {
-					return errors.New("rabbitmq: not connected")
-				}
-				return bus.Check(ctx) // and every subscription consuming
-			}
-			return &stack.Unit{Value: events.Bus(bus), Check: check,
-				Close: func(context.Context) error { return bus.Close() }}, nil
 		},
 	}
 
@@ -212,17 +161,6 @@ func (c postgresConfig) Validate() error {
 	return nil
 }
 
-type rabbitConfig struct {
-	amqp.Config `mapstructure:",squash"`
-}
-
-func (c rabbitConfig) Validate() error {
-	if strings.TrimSpace(c.URL) == "" {
-		return errors.New("url is required (set rabbitmq.url, or RABBITMQ_URL)")
-	}
-	return nil
-}
-
 type oidcConfig struct {
 	JwksURL         string        `mapstructure:"jwks_url"`
 	Issuer          string        `mapstructure:"issuer"`
@@ -322,22 +260,4 @@ func apiDriver(f style.Format, summary string) stack.Driver {
 			return &stack.Unit{Value: s}, nil
 		},
 	}
-}
-
-// hostOf is the host:port of an amqp URL, for an error message.
-func hostOf(raw string) string {
-	if u, err := url.Parse(raw); err == nil && u.Host != "" {
-		return u.Host
-	}
-	return "the configured url"
-}
-
-// redactURL keeps a broker password out of a boot error.
-func redactURL(err error, url string) error {
-	if i := strings.Index(url, "@"); i > 0 {
-		if j := strings.Index(url, "://"); j > 0 && j < i {
-			return errors.New(strings.ReplaceAll(err.Error(), url[j+3:i], "***"))
-		}
-	}
-	return err
 }
