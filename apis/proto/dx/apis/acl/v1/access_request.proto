@@ -1,0 +1,73 @@
+syntax = "proto3";
+
+// Package dx.apis.acl.v1: read access requests from trusted services.
+//
+// Server: dx-acl-go. Caller: dx-report-go.
+// Auth: metadata "authorization: Bearer <service-account token>"; the token's
+// azp must be on the server's allowlist. Errors are gRPC status codes.
+package dx.apis.acl.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package           = "github.com/datakaveri/dx-common-go/apis/acl/v1;aclv1";
+option java_multiple_files  = true;
+option java_package         = "org.cdpg.dx.apis.acl.v1";
+option java_outer_classname = "AccessRequestProto";
+
+service AccessRequestService {
+  // Lists access requests for one owner's items, oldest first
+  // (created_at, request_id).
+  // INVALID_ARGUMENT: missing or malformed owner, bad range, page_size > 1000,
+  // or a page_token from a different query.
+  // PERMISSION_DENIED: caller not allowlisted.
+  rpc ListAccessRequests(ListAccessRequestsRequest) returns (ListAccessRequestsResponse);
+}
+
+// EXPIRED is a GRANTED request whose expiry_at has passed.
+enum AccessRequestStatus {
+  ACCESS_REQUEST_STATUS_UNSPECIFIED = 0;
+  ACCESS_REQUEST_STATUS_PENDING     = 1;
+  ACCESS_REQUEST_STATUS_GRANTED     = 2;
+  ACCESS_REQUEST_STATUS_REJECTED    = 3;
+  ACCESS_REQUEST_STATUS_WITHDRAWN   = 4;
+  ACCESS_REQUEST_STATUS_REVOKED     = 5;
+  ACCESS_REQUEST_STATUS_EXPIRED     = 6;
+}
+
+message ListAccessRequestsRequest {
+  // Required, one of.
+  oneof owner {
+    string organisation_id = 1; // UUID
+    string provider_id     = 2; // UUID
+  }
+  repeated AccessRequestStatus statuses = 3; // empty: all
+  google.protobuf.Timestamp created_from = 4; // inclusive; unset: open
+  google.protobuf.Timestamp created_to   = 5; // exclusive; unset: open
+  int32  page_size  = 6; // 1–1000; 0: 500
+  string page_token = 7; // from the previous response; empty: first page
+}
+
+message ListAccessRequestsResponse {
+  repeated AccessRequest access_requests = 1;
+  string next_page_token = 2; // empty on the last page
+  int64  total_count     = 3; // across all pages
+}
+
+message AccessRequest {
+  string              request_id            = 1;
+  AccessRequestStatus status                = 2;
+  string              request_type          = 3;  // e.g. "DOWNLOAD"
+  string              item_id               = 4;
+  string              asset_name            = 5;
+  string              asset_type            = 6;  // as stored, e.g. "adex:DataBank"
+  string              provider_id           = 7;
+  string              organisation_id       = 8;  // item's organisation; may be empty
+  string              consumer_id           = 9;
+  string              consumer_first_name   = 10;
+  string              consumer_last_name    = 11;
+  string              consumer_organisation = 12;
+  string              purpose               = 13; // additional_info.purposeOfRequest, else .purpose
+  google.protobuf.Timestamp created_at      = 14;
+  google.protobuf.Timestamp updated_at      = 15;
+  google.protobuf.Timestamp expiry_at       = 16; // set once granted
+}

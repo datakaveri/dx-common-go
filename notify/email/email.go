@@ -39,6 +39,8 @@ const (
 	TemplateTypeInline = pemail.TemplateTypeInline
 	SchemaVersion      = pemail.SchemaVersion
 	RoleCosAdmin       = pemail.RoleCosAdmin
+	MaxAttachments     = pemail.MaxAttachments
+	MaxAttachmentBytes = pemail.MaxAttachmentBytes
 )
 
 type (
@@ -48,6 +50,8 @@ type (
 	Event = pemail.Message
 	// Entity is platform/email.Entity.
 	Entity = pemail.Entity
+	// Attachment is platform/email.Attachment.
+	Attachment = pemail.Attachment
 )
 
 // Config controls the notifier.
