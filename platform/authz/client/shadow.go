@@ -5,9 +5,6 @@ import (
 	"log/slog"
 	"time"
 
-	"go.uber.org/zap"
-
-	"github.com/datakaveri/dx-common-go/internal/logging"
 	"github.com/datakaveri/dx-common-go/platform/authz/decision"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
@@ -40,17 +37,15 @@ type ShadowResult struct {
 
 // NewShadow builds a shadow comparator. onDiff (may be nil) is called for every
 // comparison — wire it to a metric/counter. timeout<=0 defaults to 2s.
-//
-// Pass a nil log: divergences then go to the platform logger that bootstrap
-// installs (slog.Default). The parameter is still a *zap.Logger so existing
-// callers keep compiling; a non-nil one is used through the bridge. The
-// parameter is removed in roadmap Phase 5, with the bridge (listed as a
-// bridge entry in api-escape-hatches.txt).
-func NewShadow(eval Evaluator, timeout time.Duration, log *zap.Logger, onDiff func(ShadowResult)) *Shadow {
+// A nil log falls back to slog.Default.
+func NewShadow(eval Evaluator, timeout time.Duration, log *slog.Logger, onDiff func(ShadowResult)) *Shadow {
 	if timeout <= 0 {
 		timeout = 2 * time.Second
 	}
-	return &Shadow{eval: eval, timeout: timeout, onDiff: onDiff, log: logging.ToSlog(log)}
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Shadow{eval: eval, timeout: timeout, onDiff: onDiff, log: log}
 }
 
 // Compare launches a background AuthZEN evaluation and compares it to the legacy

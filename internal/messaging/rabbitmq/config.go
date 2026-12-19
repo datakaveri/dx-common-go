@@ -1,9 +1,8 @@
 package rabbitmq
 
 import (
+	"log/slog"
 	"time"
-
-	"go.uber.org/zap"
 )
 
 // Config holds the settings for connecting to RabbitMQ.
@@ -14,5 +13,5 @@ type Config struct {
 	Exchange       string        `mapstructure:"exchange"`
 	ExchangeType   string        `mapstructure:"exchange_type"` // direct, fanout, topic, headers
 	// Logger is used for connection and delivery lifecycle warnings. Optional.
-	Logger *zap.Logger `mapstructure:"-"`
+	Logger *slog.Logger `mapstructure:"-"`
 }

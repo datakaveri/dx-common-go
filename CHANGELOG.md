@@ -7,6 +7,41 @@ API, and says so here under **Changed** or **Removed**, with what a service has 
 The `v2.4.RC*` tags predate this policy. Go does not accept them as module versions; `v0.3.0` is the first tag a
 service can require.
 
+## [Unreleased] — v1.0.0
+
+Roadmap Phase 6 (delete legacy tree & split modules, 2026-12-19): removes the legacy top-level packages, the
+`go.uber.org/zap` logging bridge, `github.com/gin-gonic/gin`, and all Phase 6 deprecated API escape hatches;
+consolidates all shared gRPC contracts into `apis/`.
+
+### Added
+
+- **`apis/{appidpb,cataloguepb,creditspb,userpb}`:** moved the four active gRPC protobuf packages unchanged
+  from `grpc/*pb` into the standalone `apis` module, preserving exact protobuf service names, RPC names, and
+  wire descriptors (pinned in `apis/contract_test.go`).
+- **`platform/email`:** carried `Attachment`, `MaxAttachments`, `MaxAttachmentBytes`, and `Message.Attachments`
+  validation from `origin/dev` PR #49.
+- **`platform/http/openapi`:** exposed `Rule.MinProps` and `Rule.MaxProps` so services mapping schema failures
+  need not import `kin-openapi`.
+
+### Fixed
+
+- **`platform/audit`:** `callerFrom` now reads `Delegation.Delegator` and `Delegation.Delegatee` from
+  `identity.Subject` directly (distinguishing delegation tokens without a resolved `did` from resolved
+  delegations when legacy `auth.DxUser` is absent).
+
+### Removed
+
+- **Legacy top-level packages:** deleted `auditing`, `auth`, `cache`, `config`, `crypto`, `database`, `errors`,
+  `grpc`, `health`, `httpserver`, `logging`, `messaging`, `metrics`, `middleware`, `model`, `mtls`, `notify`,
+  `observability`, `openapi`, `pagination`, `proto`, `request`, `resilience`, `response`, `scheduler`, `storage`,
+  `transport`, `trust`, and `validation`.
+- **Zap bridge & Gin:** removed `go.uber.org/zap` and `github.com/gin-gonic/gin` from `dx-common-go`'s `go.mod`,
+  deleted `internal/logging`, `internal/logx`, and `internal/errors.WriteGinError`, and removed deprecated
+  zap-typed signatures (`App.Log`, `RouterSpec.Logger`, `Options.Log`, `Bus.WithLogger`, `NewShadow`,
+  `executor.New`, `dxsql.WithLogger`, `httpx.WithLogger` now take `*slog.Logger` directly).
+- **Phase 6 deprecated escape hatches:** removed `dxsql.WithTracer`, `manifest.FromOpenAPI`, `redis.NewStore`,
+  and `ratelimit.Collector` (down to 14 permanent protocol/driver escape hatches in `api-escape-hatches.txt`).
+
 ## [Unreleased] — v0.6.0
 
 Roadmap Phase 4, "fill the gaps" (owner's order, 2026-12-14): the platform stops depending on the legacy tree,

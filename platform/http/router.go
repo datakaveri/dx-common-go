@@ -7,9 +7,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"go.uber.org/zap"
-
-	"github.com/datakaveri/dx-common-go/internal/logging"
 
 	"github.com/datakaveri/dx-common-go/platform/errors"
 	"github.com/datakaveri/dx-common-go/platform/http/style"
@@ -120,11 +117,7 @@ type RouterSpec struct {
 	// recovered panics, unmatched routes and role denials. Leave it nil: the
 	// router then logs to the platform logger that bootstrap installs
 	// (slog.Default, which is App.Logger).
-	//
-	// Deprecated: a non-nil *zap.Logger still works, through the bridge, so
-	// services that set it keep compiling. It becomes an optional
-	// *slog.Logger once no service sets a zap logger here (roadmap Phase 5).
-	Logger *zap.Logger
+	Logger *slog.Logger
 
 	// Timeout bounds a non-streaming request. Zero selects DefaultTimeout;
 	// NEGATIVE disables it. Routes marked Streaming() are exempt either way —
@@ -194,7 +187,10 @@ var chiPathValue PathValueFunc = func(req *http.Request, name string) string {
 // that will be forgotten.
 func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 	spec = spec.fromApp()
-	log := logging.ToSlog(spec.Logger)
+	log := spec.Logger
+	if log == nil {
+		log = slog.Default()
+	}
 	r := chi.NewRouter()
 
 	// The response style, for the handler adapters and the error writers. A

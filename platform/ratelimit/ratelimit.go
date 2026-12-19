@@ -220,11 +220,3 @@ func registerMetrics() {
 		}
 	})
 }
-
-// Collector exposes the metric for registration.
-//
-// Deprecated: the metric now registers itself when the first limiter is
-// built; there is nothing for a service to do. This function put a Prometheus
-// type into the SDK's public API. Registering its result as well is harmless.
-// Removed with the legacy tree (roadmap Phase 6).
-func Collector() prometheus.Collector { return decisions }

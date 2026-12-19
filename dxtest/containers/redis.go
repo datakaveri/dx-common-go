@@ -7,15 +7,14 @@ import (
 	"sync"
 	"testing"
 
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/testcontainers/testcontainers-go"
 	redistc "github.com/testcontainers/testcontainers-go/modules/redis"
-
-	dxredis "github.com/datakaveri/dx-common-go/database/redis"
 )
 
 // RedisHandle is a ready-to-use Redis connection for a test.
 type RedisHandle struct {
-	Client *dxredis.Client
+	Client *goredis.Client
 	Addr   string
 }
 
@@ -38,8 +37,9 @@ func Redis(t *testing.T) *RedisHandle {
 		addr = startRedisContainer(t)
 	}
 
-	client, err := dxredis.NewClient(dxredis.Config{Addr: addr})
-	if err != nil {
+	client := goredis.NewClient(&goredis.Options{Addr: addr})
+	if err := client.Ping(context.Background()).Err(); err != nil {
+		_ = client.Close()
 		t.Fatalf("dxtest/containers: connect redis: %v", err)
 	}
 	t.Cleanup(func() { _ = client.Close() })

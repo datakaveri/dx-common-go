@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"reflect"
 
-	"github.com/datakaveri/dx-common-go/internal/logging"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 	"github.com/datakaveri/dx-common-go/platform/paging"
 )
@@ -48,13 +47,10 @@ func WithMappers(m ...ErrorMapper) Option {
 }
 
 // WithLogger sets the logger this handler's failures are written to. Without
-// it they go to the router's logger (RouterSpec.Logger), and without that to
-// the platform logger, which is what a service wants: leave it unset.
-//
-// It takes a *slog.Logger. Until roadmap Phase 5 it also takes a *zap.Logger,
-// so services that pass one keep compiling.
-func WithLogger[L logging.Compat](l L) Option {
-	return func(o *options) { o.log = logging.ToSlog(l) }
+// it (or with a nil logger) they go to the router's logger (RouterSpec.Logger),
+// and without that to the platform logger (slog.Default).
+func WithLogger(l *slog.Logger) Option {
+	return func(o *options) { o.log = l }
 }
 
 // logger returns the logger for a failure on r: the handler's own, else its

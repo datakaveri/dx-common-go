@@ -5,22 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-
-	"github.com/datakaveri/dx-common-go/internal/logx"
 )
-
-// init hands the zap bridge a way to put a foreign zap logger behind this
-// pipeline, so a service that still passes its own zap logger to the SDK gets
-// the same correlation, error facts and redaction. See internal/logx.
-func init() {
-	logx.Wrap = func(h slog.Handler) slog.Handler { return newPipeline(h, nil, false, nil) }
-	logx.Unwrap = func(h slog.Handler) slog.Handler {
-		if p, ok := h.(*pipeline); ok && p.level == nil && len(p.pre) == 0 {
-			return p.next
-		}
-		return h
-	}
-}
 
 // New builds the service logger. It is the only constructor: bootstrap calls
 // it once, after config is loaded, and hands the result to the service as

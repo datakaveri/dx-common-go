@@ -87,16 +87,7 @@ func FromOpenAPIData(data []byte, opts CompileOptions) (*Manifest, error) {
 	return compileOpenAPI(doc, opts)
 }
 
-// FromOpenAPI compiles an already parsed OpenAPI document into a manifest.
-//
-// Deprecated: use FromOpenAPIData. This form puts the parser library's
-// document type into the SDK's public API, so every caller imports that
-// library too. Removed with the legacy tree (roadmap Phase 6).
-func FromOpenAPI(doc *openapi3.T, opts CompileOptions) (*Manifest, error) {
-	return compileOpenAPI(doc, opts)
-}
-
-// compileOpenAPI is the compiler behind both entry points.
+// compileOpenAPI is the compiler behind FromOpenAPIData.
 func compileOpenAPI(doc *openapi3.T, opts CompileOptions) (*Manifest, error) {
 	if doc == nil {
 		return nil, fmt.Errorf("%w: nil OpenAPI document", ErrInvalid)

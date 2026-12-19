@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/datakaveri/dx-common-go/internal/logging"
 	"github.com/datakaveri/dx-common-go/internal/sqlopen"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
 )
@@ -107,24 +106,11 @@ func Open(ctx context.Context, cfg Config, opts ...Option) (DB, error) {
 // platform/database/sql/pgx escape hatch for a driver-level tracer.
 type Option func(*sqlopen.Options)
 
-// WithLogger sets the logger the slow-query tracer writes to. Without it the
-// tracer logs to the platform logger that bootstrap installs (slog.Default),
-// which is what a service wants: leave it out.
-//
-// It takes a *slog.Logger. Until roadmap Phase 5 it also takes a *zap.Logger,
-// so services that pass one keep compiling.
-func WithLogger[L logging.Compat](l L) Option {
-	return func(o *sqlopen.Options) { o.Logger = logging.ToSlog(l) }
-}
-
-// WithTracer installs a driver query tracer.
-//
-// Deprecated: use platform/database/sql/pgx.Tracer. A pgx type does not belong
-// in the public API of the SQL port; the escape hatch is where driver types
-// are reached. No service calls this; it is removed with the legacy tree
-// (roadmap Phase 6).
-func WithTracer(t pgx.QueryTracer) Option {
-	return func(o *sqlopen.Options) { o.Tracers = append(o.Tracers, t) }
+// WithLogger sets the logger the slow-query tracer writes to. Without it (or
+// with a nil logger) the tracer logs to the platform logger that bootstrap
+// installs (slog.Default).
+func WithLogger(l *slog.Logger) Option {
+	return func(o *sqlopen.Options) { o.Logger = l }
 }
 
 // db implements DB over pgxpool.

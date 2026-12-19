@@ -31,10 +31,8 @@ import (
 	"syscall"
 	"time"
 
-	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/datakaveri/dx-common-go/internal/logging"
 	"github.com/datakaveri/dx-common-go/internal/observability"
 	"github.com/datakaveri/dx-common-go/platform/config"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
@@ -183,12 +181,6 @@ type App[C config.Configurer] struct {
 	// same stream. Log with the *Context methods: the request id, trace id and
 	// other correlation attributes come from the context.
 	Logger *slog.Logger
-
-	// Log is Logger as a *zap.Logger: the same pipeline, format and redaction,
-	// for services not yet moved to slog.
-	//
-	// Deprecated: use Logger. Removed in roadmap Phase 5, with zap.
-	Log *zap.Logger
 
 	Name    string
 	Version string
@@ -405,7 +397,7 @@ func run[C config.Configurer](spec Spec[C]) error {
 	stage(ctx, log, "config", configTook)
 
 	app := &App[C]{
-		Cfg: cfg, Logger: log, Log: logging.ToZap(log), Name: spec.Name, Version: spec.Version,
+		Cfg: cfg, Logger: log, Name: spec.Name, Version: spec.Version,
 		Health: health.New(), started: started,
 	}
 
@@ -937,11 +929,10 @@ func serverTimeout(d, fallback time.Duration) time.Duration {
 	}
 }
 
-// logger is the App's logger: Logger, else Log through the bridge (an App a
-// test builds by hand may set either), else the platform logger.
+// logger is the App's logger, falling back to the platform default logger.
 func (a *App[C]) logger() *slog.Logger {
 	if a.Logger != nil {
 		return a.Logger
 	}
-	return logging.ToSlog(a.Log)
+	return slog.Default()
 }

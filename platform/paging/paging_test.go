@@ -7,43 +7,34 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/datakaveri/dx-common-go/pagination"
 	"github.com/datakaveri/dx-common-go/platform/paging"
 )
 
-// TestInfoWireCompatibility is the load-bearing test of this package.
-//
-// paging.Info replaces pagination.Info, which is the shape every DX client
-// already parses. If these two ever serialise differently, the migration is a
-// silent breaking change for every consumer of every list endpoint.
+// TestInfoWireCompatibility pins the exact JSON wire shape that DX clients
+// parse for paginationInfo across normal, empty, and clamped inputs.
 func TestInfoWireCompatibility(t *testing.T) {
 	cases := []struct {
 		page, size int
 		total      int64
+		want       string
 	}{
-		{1, 20, 42},   // ordinary first page
-		{3, 20, 42},   // last page
-		{1, 10, 0},    // empty result set
-		{1, 10, 10},   // exactly one full page
-		{2, 10, 11},   // last page with one item
-		{0, 0, 5},     // both below range — clamping must agree
-		{-5, -1, 100}, // negatives
+		{1, 20, 42, `{"page":1,"size":20,"totalCount":42,"totalPages":3,"hasNext":true,"hasPrevious":false}`},
+		{3, 20, 42, `{"page":3,"size":20,"totalCount":42,"totalPages":3,"hasNext":false,"hasPrevious":true}`},
+		{1, 10, 0, `{"page":1,"size":10,"totalCount":0,"totalPages":0,"hasNext":false,"hasPrevious":false}`},
+		{1, 10, 10, `{"page":1,"size":10,"totalCount":10,"totalPages":1,"hasNext":false,"hasPrevious":false}`},
+		{2, 10, 11, `{"page":2,"size":10,"totalCount":11,"totalPages":2,"hasNext":false,"hasPrevious":true}`},
+		{0, 0, 5, `{"page":1,"size":10,"totalCount":5,"totalPages":1,"hasNext":false,"hasPrevious":false}`},
+		{-5, -1, 100, `{"page":1,"size":10,"totalCount":100,"totalPages":10,"hasNext":true,"hasPrevious":false}`},
 	}
 
 	for _, c := range cases {
-		// The deprecated call is the point of the test: it is the shape clients
-		// parse today, and this asserts the replacement is byte-identical.
-		oldJSON, err := json.Marshal(pagination.NewInfo(c.page, c.size, c.total)) //nolint:staticcheck // deliberate: comparing against the deprecated implementation
-		if err != nil {
-			t.Fatalf("marshal old: %v", err)
-		}
 		newJSON, err := json.Marshal(paging.NewInfo(c.page, c.size, c.total))
 		if err != nil {
-			t.Fatalf("marshal new: %v", err)
+			t.Fatalf("marshal: %v", err)
 		}
-		if string(oldJSON) != string(newJSON) {
-			t.Errorf("wire drift for page=%d size=%d total=%d\n old: %s\n new: %s",
-				c.page, c.size, c.total, oldJSON, newJSON)
+		if string(newJSON) != c.want {
+			t.Errorf("wire drift for page=%d size=%d total=%d\n want: %s\n  got: %s",
+				c.page, c.size, c.total, c.want, newJSON)
 		}
 	}
 }
