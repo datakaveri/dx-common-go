@@ -3,6 +3,9 @@ package auditing
 import (
 	"context"
 	"net/http"
+	"sync"
+
+	"github.com/google/uuid"
 
 	"github.com/datakaveri/dx-common-go/transport/clientip"
 
@@ -18,6 +21,14 @@ var statusesToAudit = map[int]struct{}{
 }
 
 type ctxKey struct{}
+
+type extraKey struct{}
+
+// extras are the records AddRecord added to the request.
+type extras struct {
+	mu   sync.Mutex
+	recs []*Record
+}
 
 // FromCtx returns the request's audit record for handler enrichment
 // (set Action, asset fields, Context). Nil when the middleware isn't
@@ -50,9 +61,62 @@ func SetAction(ctx context.Context, action string) *Record {
 	return r
 }
 
+// AddRecord adds another record to the request, for a side effect of the call
+// (e.g. a request it closed). It starts as a copy of the request's record with
+// a new id, the given action and no asset or context, and is published with it
+// under the same status rule; the request's own record is unchanged. Nil when
+// auditing isn't wired.
+func AddRecord(ctx context.Context, action string) *Record {
+	base := FromCtx(ctx)
+	ex, _ := ctx.Value(extraKey{}).(*extras)
+	if base == nil || ex == nil {
+		return nil
+	}
+	if base.UserID == "" {
+		if user, ok := auth.UserFromCtx(ctx); ok {
+			base.fillIdentity(user)
+		}
+	}
+	r := &Record{
+		ID: uuid.NewString(), Action: action, LogType: LogTypeUserAction,
+		UserID: base.UserID, UserName: base.UserName, Role: base.Role, Issuer: base.Issuer,
+		OrgID: base.OrgID, OrgName: base.OrgName, OrgType: base.OrgType, AppID: base.AppID,
+		DelegateID: base.DelegateID, ActorType: base.ActorType,
+		DelegatorID: base.DelegatorID, DelegatorRole: base.DelegatorRole,
+		API: base.API, Method: base.Method, OriginServer: base.OriginServer,
+		RequestID: base.RequestID, IPAddress: base.IPAddress, UserAgent: base.UserAgent,
+		CreatedAt: base.CreatedAt,
+	}
+	ex.mu.Lock()
+	ex.recs = append(ex.recs, r)
+	ex.mu.Unlock()
+	return r
+}
+
+// toPublish is what the middleware sends once the response is written: the
+// request's record when it has an action, then the added ones, all only on an
+// audited status.
+func toPublish(rec *Record, ex *extras, status int) []*Record {
+	if _, ok := statusesToAudit[status]; !ok {
+		return nil
+	}
+	var out []*Record
+	if rec.Action != "" {
+		out = append(out, rec)
+	}
+	ex.mu.Lock()
+	defer ex.mu.Unlock()
+	for _, r := range ex.recs {
+		if r.Action != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // Middleware injects a pre-filled audit Record into the request context and,
 // after the response completes with status 200/201/204 AND the handler set an
-// Action, publishes it asynchronously. Endpoints that never set an Action are
+// Action, publishes it asynchronously, followed by any AddRecord records. Endpoints that never set an Action are
 // not audited — auditing is opt-in per endpoint, exactly like the Java
 // per-route audit helpers.
 //
@@ -71,19 +135,25 @@ func Middleware(pub *Publisher, originServer string) func(http.Handler) http.Han
 				req.UserAgent(),
 				dxmw.RequestIDFromCtx(req.Context()),
 			)
-			ctx := context.WithValue(req.Context(), ctxKey{}, rec)
+			ex := &extras{}
+			ctx := context.WithValue(context.WithValue(req.Context(), ctxKey{}, rec), extraKey{}, ex)
 
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(sw, req.WithContext(ctx))
 
-			if pub == nil || rec.Action == "" {
+			if pub == nil {
 				return
 			}
-			if _, ok := statusesToAudit[sw.status]; !ok {
+			recs := toPublish(rec, ex, sw.status)
+			if len(recs) == 0 {
 				return
 			}
-			// Fire-and-forget off the request path.
-			go pub.Publish(rec) //nolint:contextcheck // fire-and-forget audit publish, deliberately detached from the request lifetime
+			// Fire-and-forget off the request path, in order.
+			go func() { //nolint:contextcheck // fire-and-forget audit publish, deliberately detached from the request lifetime
+				for _, r := range recs {
+					pub.Publish(r)
+				}
+			}()
 		})
 	}
 }
