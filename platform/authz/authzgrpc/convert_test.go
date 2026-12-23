@@ -1,8 +1,14 @@
 package authzgrpc
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"testing"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/datakaveri/dx-common-go/platform/authz/decision"
 )
@@ -50,11 +56,11 @@ func TestRequestRoundTrip(t *testing.T) {
 		}
 		want := canonical(t, req)
 
-		pb, err := RequestToProto(req)
+		pb, err := requestToProto(req)
 		if err != nil {
 			t.Fatalf("vector %d ToProto: %v", i, err)
 		}
-		got := canonical(t, RequestFromProto(pb))
+		got := canonical(t, requestFromProto(pb))
 
 		if got != want {
 			t.Errorf("vector %d diverged after gRPC round-trip:\n want %s\n  got %s", i, want, got)
@@ -74,7 +80,7 @@ func TestResponseRoundTrip(t *testing.T) {
 			t.Fatalf("vector %d unmarshal: %v", i, err)
 		}
 		want := canonical(t, &resp)
-		got := canonical(t, ResponseFromProto(ResponseToProto(&resp)))
+		got := canonical(t, responseFromProto(responseToProto(&resp)))
 		if got != want {
 			t.Errorf("response vector %d diverged:\n want %s\n  got %s", i, want, got)
 		}
@@ -83,17 +89,79 @@ func TestResponseRoundTrip(t *testing.T) {
 
 // TestNilSafety pins the nil handling both directions.
 func TestNilSafety(t *testing.T) {
-	if RequestFromProto(nil).Subject.ID != "" {
+	if requestFromProto(nil).Subject.ID != "" {
 		t.Error("nil proto request should map to a zero request")
 	}
-	if ResponseFromProto(nil) != nil {
+	if responseFromProto(nil) != nil {
 		t.Error("nil proto response should map to nil")
 	}
-	if ResponseToProto(nil) != nil {
+	if responseToProto(nil) != nil {
 		t.Error("nil response should map to nil proto")
 	}
-	pb, err := RequestToProto(decision.EvaluationRequest{})
+	pb, err := requestToProto(decision.EvaluationRequest{})
 	if err != nil || pb == nil {
 		t.Fatalf("empty request should convert: %v", err)
+	}
+}
+
+type stubEvaluator struct{}
+
+func (stubEvaluator) Evaluate(_ context.Context, req decision.EvaluationRequest) (*decision.EvaluationResponse, error) {
+	return &decision.EvaluationResponse{
+		Decision: req.Action.Name == "query",
+		Context:  &decision.DecisionContext{ReasonUser: req.Subject.ID},
+	}, nil
+}
+
+func (s stubEvaluator) EvaluateBatch(ctx context.Context, reqs []decision.EvaluationRequest) ([]decision.EvaluationResponse, error) {
+	out := make([]decision.EvaluationResponse, len(reqs))
+	for i, r := range reqs {
+		res, err := s.Evaluate(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = *res
+	}
+	return out, nil
+}
+
+func TestRegisterAndClientRoundTrip(t *testing.T) {
+	lis := bufconn.Listen(1 << 20)
+	srv := grpc.NewServer()
+	Register(srv, stubEvaluator{})
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+
+	conn, err := grpc.NewClient("passthrough:///bufnet",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatalf("dial bufconn: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	c := NewClient(conn)
+	res, err := c.Evaluate(context.Background(), decision.EvaluationRequest{
+		Subject:  decision.Subject{Type: decision.SubjectIdentity, ID: "u-42"},
+		Action:   decision.Action{Name: "query"},
+		Resource: decision.Resource{Type: "resource", ID: "r-1"},
+	})
+	if err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if !res.Decision || res.Context == nil || res.Context.ReasonUser != "u-42" {
+		t.Fatalf("unexpected response: %+v", res)
+	}
+
+	batch, err := c.EvaluateBatch(context.Background(), []decision.EvaluationRequest{
+		{Subject: decision.Subject{ID: "u-1"}, Action: decision.Action{Name: "query"}},
+		{Subject: decision.Subject{ID: "u-2"}, Action: decision.Action{Name: "delete"}},
+	})
+	if err != nil {
+		t.Fatalf("EvaluateBatch: %v", err)
+	}
+	if len(batch) != 2 || !batch[0].Decision || batch[1].Decision {
+		t.Fatalf("unexpected batch response: %+v", batch)
 	}
 }

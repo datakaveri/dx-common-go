@@ -23,6 +23,22 @@ type Client struct{}
 type Code int
 type Tracer interface{ Trace() }
 `,
+	"example.com/sdk/internal/priv": `package priv
+import "example.org/lib"
+type Hidden struct{ Name string }
+type Outcome int
+type Leaky struct{ C *lib.Client }
+`,
+	"example.com/sdk/pub": `package pub
+import "example.com/sdk/internal/priv"
+// DirectInternalLeak exposes an unimportable internal type with no public alias.
+type DirectInternalLeak struct{ H priv.Hidden }
+// Outcome re-exports an internal type under a public SDK name, which callers CAN import.
+type Outcome = priv.Outcome
+func Handle() Outcome { return 0 }
+// LeakyReexport re-exports an internal struct whose field leaks a third-party type.
+type LeakyReexport = priv.Leaky
+`,
 	"example.com/sdk/other": `package other
 import "example.org/lib"
 // Wrapper is checked where it is declared, not where it is used.
@@ -191,6 +207,21 @@ svc Gone hatch nothing matches this any more
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestScanCatchesUnaliasedInternalLeaksAndInspectsInternalReexports(t *testing.T) {
+	p, files := load(t, "example.com/sdk/pub")
+	var got []string
+	for _, f := range apiguard.Scan(p, files, module) {
+		got = append(got, fmt.Sprintf("%s %s", f.Symbol, f.Foreign))
+	}
+	want := []string{
+		"DirectInternalLeak.H example.com/sdk/internal/priv.Hidden",
+		"LeakyReexport.C example.org/lib.Client",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

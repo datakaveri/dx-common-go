@@ -21,6 +21,7 @@
 # NOTIFY, COPY, custom types, sqlc's DBTX. One import path, so "who depends on
 # pgx?" is one grep.
 platform/database/sql/pgx  *             hatch  the driver escape hatch (Pool, Tracer, sqlc DBTX)
+platform/database/sql      Option        hatch  sealed functional option shared between platform/database/sql and platform/database/sql/pgx
 # gRPC is a protocol, not a hidden driver: generated service code registers on
 # *grpc.Server and speaks codes and metadata. These packages are the gRPC edge.
 platform/grpc              *             hatch  gRPC protocol types (codes, metadata) at the gRPC edge
@@ -29,3 +30,4 @@ platform/grpc/server       Options.Interceptors  hatch  extra gRPC interceptors,
 # The gRPC client edge (Phase 4): generated clients take the connection, and
 # a caller may add interceptors or dial options after the platform's own.
 platform/grpc/client       *             hatch  gRPC protocol types at the gRPC client edge (ClientConn, interceptors, dial options)
+platform/authz/authzgrpc   *             hatch  gRPC protocol types (ServiceRegistrar, ClientConnInterface, CallOption) at the AuthZEN gRPC edge

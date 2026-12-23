@@ -13,8 +13,8 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/datakaveri/dx-common-go/internal/auth"
 	"github.com/datakaveri/dx-common-go/apis/appidpb"
+	"github.com/datakaveri/dx-common-go/platform/security/identity"
 )
 
 // F58-r: Java AuthenticationHandler.postAuthentication + GrpcDelegationResolver.
@@ -52,10 +52,10 @@ func resolverClient(t *testing.T, f *fakeResolver) *Client {
 	return c.WithWorkload(&staticTokens{})
 }
 
-func through(c *Client, user *auth.DxUser, did string) (*httptest.ResponseRecorder, *auth.DxUser) {
-	var seen *auth.DxUser
+func through(c *Client, sub *identity.Subject, did string) (*httptest.ResponseRecorder, *identity.Subject) {
+	var seen *identity.Subject
 	h := DelegationMiddleware(c)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		if u, ok := auth.UserFromCtx(r.Context()); ok {
+		if u, ok := identity.From(r.Context()); ok {
 			seen = &u
 		}
 	}))
@@ -63,8 +63,8 @@ func through(c *Client, user *auth.DxUser, did string) (*httptest.ResponseRecord
 	if did != "" {
 		req.Header.Set("did", did)
 	}
-	if user != nil {
-		req = req.WithContext(auth.WithUser(req.Context(), *user))
+	if sub != nil {
+		req = req.WithContext(identity.With(req.Context(), *sub))
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -76,18 +76,19 @@ func through(c *Client, user *auth.DxUser, did string) (*httptest.ResponseRecord
 func TestDelegationReplacesIdentityWithDelegator(t *testing.T) {
 	f := &fakeResolver{resp: delegatorResp()}
 	c := resolverClient(t, f)
-	rec, u := through(c, &auth.DxUser{ID: "caller-1", Roles: []string{"delegate"}}, "delegator-1")
+	rec, u := through(c, &identity.Subject{ID: "caller-1", Roles: []string{"delegate"}}, "delegator-1")
 	if rec.Code != http.StatusOK || u == nil {
-		t.Fatalf("code %d user %+v", rec.Code, u)
+		t.Fatalf("code %d subject %+v", rec.Code, u)
 	}
 	if f.calls[0].GetDelegatorSub() != "delegator-1" || f.calls[0].GetDelegateeSub() != "caller-1" {
 		t.Fatalf("request = %+v", f.calls[0])
 	}
-	if u.ID != "delegator-1" || u.DelegateeID != "caller-1" || u.OrganisationID != "org-d" ||
-		u.OrganisationName != "Org D" || u.Email != "d@x.org" || u.Name != "Dee Lee" ||
+	if u.ID != "delegator-1" || u.Org != "org-d" || u.OrgName != "Org D" ||
+		u.Email != "d@x.org" || u.Name != "Dee Lee" ||
 		!slices.Equal(u.Roles, []string{"provider", "consumer"}) ||
-		len(u.Scopes) != 1 || u.Scopes[0].Scope != "data-access" || u.AppID != "" {
-		t.Fatalf("user = %+v", u)
+		u.Delegation == nil || u.Delegation.Delegatee != "caller-1" ||
+		len(u.Delegation.Scopes) != 1 || u.Delegation.Scopes[0].Name != "data-access" || u.Delegation.App != "" {
+		t.Fatalf("subject = %+v (delegation=%+v)", u, u.Delegation)
 	}
 }
 
@@ -95,25 +96,29 @@ func TestDelegationReplacesIdentityWithDelegator(t *testing.T) {
 func TestDelegationKeepsTheCallersApp(t *testing.T) {
 	f := &fakeResolver{resp: delegatorResp()}
 	c := resolverClient(t, f)
-	_, u := through(c, &auth.DxUser{ID: "caller-1", AppID: "app-9"}, "delegator-1")
-	if u == nil || u.ID != "delegator-1" || u.AppID != "app-9" || u.DelegateeID != "caller-1" {
-		t.Fatalf("user = %+v", u)
+	appCaller := &identity.Subject{
+		ID:         "caller-1",
+		Delegation: &identity.Delegation{Kind: identity.KindApp, Actor: "app-9"},
+	}
+	_, u := through(c, appCaller, "delegator-1")
+	if u == nil || u.ID != "delegator-1" || u.Delegation == nil || u.Delegation.App != "app-9" || u.Delegation.Delegatee != "caller-1" {
+		t.Fatalf("subject = %+v (delegation=%+v)", u, u.Delegation)
 	}
 	// And from the cache.
-	_, u = through(c, &auth.DxUser{ID: "caller-1", AppID: "app-9"}, "delegator-1")
-	if u == nil || u.AppID != "app-9" || f.n() != 1 {
-		t.Fatalf("user = %+v calls %d", u, f.n())
+	_, u = through(c, appCaller, "delegator-1")
+	if u == nil || u.Delegation == nil || u.Delegation.App != "app-9" || f.n() != 1 {
+		t.Fatalf("subject = %+v calls %d", u, f.n())
 	}
 }
 
 func TestDelegationRefusedIs403(t *testing.T) {
 	f := &fakeResolver{resp: &appidpb.ResolveDelegationResponse{Success: false, ErrorCode: "EXPIRED"}}
 	c := resolverClient(t, f)
-	rec, u := through(c, &auth.DxUser{ID: "caller-1"}, "delegator-1")
+	rec, u := through(c, &identity.Subject{ID: "caller-1"}, "delegator-1")
 	if rec.Code != http.StatusForbidden || u != nil {
-		t.Fatalf("code %d user %+v body %s", rec.Code, u, rec.Body)
+		t.Fatalf("code %d subject %+v body %s", rec.Code, u, rec.Body)
 	}
-	_, err := c.ResolveDelegator(context.Background(), "delegator-1", auth.DxUser{ID: "caller-1"})
+	_, err := c.ResolveDelegator(context.Background(), "delegator-1", identity.Subject{ID: "caller-1"})
 	var de *DelegationError
 	if !errors.Is(err, ErrNoActiveDelegation) || !errors.As(err, &de) || de.Code != "EXPIRED" {
 		t.Fatalf("err = %v", err)
@@ -128,10 +133,10 @@ func TestDelegationRefusedIs403(t *testing.T) {
 func TestDelegationPassThrough(t *testing.T) {
 	f := &fakeResolver{resp: delegatorResp()}
 	c := resolverClient(t, f)
-	if _, u := through(c, &auth.DxUser{ID: "caller-1"}, ""); u == nil || u.ID != "caller-1" {
+	if _, u := through(c, &identity.Subject{ID: "caller-1"}, ""); u == nil || u.ID != "caller-1" {
 		t.Fatalf("no did: %+v", u)
 	}
-	if _, u := through(c, &auth.DxUser{ID: "caller-1"}, "   "); u == nil || u.ID != "caller-1" {
+	if _, u := through(c, &identity.Subject{ID: "caller-1"}, "   "); u == nil || u.ID != "caller-1" {
 		t.Fatalf("blank did: %+v", u)
 	}
 	if rec, u := through(c, nil, "delegator-1"); rec.Code != http.StatusOK || u != nil {
@@ -150,9 +155,9 @@ func TestDelegationTransportFailureIs500(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	c.WithWorkload(&staticTokens{})
-	rec, u := through(c, &auth.DxUser{ID: "caller-1"}, "delegator-1")
+	rec, u := through(c, &identity.Subject{ID: "caller-1"}, "delegator-1")
 	if rec.Code != http.StatusInternalServerError || u != nil {
-		t.Fatalf("code %d user %+v", rec.Code, u)
+		t.Fatalf("code %d subject %+v", rec.Code, u)
 	}
 }
 
@@ -162,7 +167,7 @@ func TestDelegationCacheTTL(t *testing.T) {
 	c := resolverClient(t, f)
 	now := time.Now()
 	c.delegations.now = func() time.Time { return now }
-	caller := auth.DxUser{ID: "caller-1"}
+	caller := identity.Subject{ID: "caller-1"}
 	for i := 0; i < 2; i++ {
 		if _, err := c.ResolveDelegator(context.Background(), "delegator-1", caller); err != nil {
 			t.Fatal(err)
@@ -171,7 +176,7 @@ func TestDelegationCacheTTL(t *testing.T) {
 	if f.n() != 1 {
 		t.Fatalf("calls = %d, want 1 (cached)", f.n())
 	}
-	if _, err := c.ResolveDelegator(context.Background(), "delegator-1", auth.DxUser{ID: "caller-2"}); err != nil {
+	if _, err := c.ResolveDelegator(context.Background(), "delegator-1", identity.Subject{ID: "caller-2"}); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(2*time.Minute + time.Second)
@@ -186,7 +191,7 @@ func TestDelegationCacheTTL(t *testing.T) {
 func TestDelegationCacheBounded(t *testing.T) {
 	c := &delegationCache{now: time.Now}
 	for i := 0; i < delegationCacheMax+50; i++ {
-		c.put(string(rune('a'+i%26))+time.Duration(i).String(), auth.DxUser{ID: "x"})
+		c.put(string(rune('a'+i%26))+time.Duration(i).String(), identity.Subject{ID: "x"})
 	}
 	if len(c.entries) > delegationCacheMax {
 		t.Fatalf("entries = %d", len(c.entries))

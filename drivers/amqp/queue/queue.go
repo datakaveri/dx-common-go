@@ -64,12 +64,12 @@ type Outcome = dxmq.Outcome
 
 const (
 	// Ack: the message is done with; the broker forgets it.
-	Ack = dxmq.Ack
+	Ack Outcome = dxmq.Ack
 	// Requeue: the broker keeps the message and delivers it again.
-	Requeue = dxmq.Requeue
+	Requeue Outcome = dxmq.Requeue
 	// DeadLetter: the broker rejects the message without requeueing; it goes
 	// to the queue's dead-letter exchange, if the queue has one.
-	DeadLetter = dxmq.DeadLetter
+	DeadLetter Outcome = dxmq.DeadLetter
 )
 
 // Handler processes one delivery. ctx carries the publisher's trace.

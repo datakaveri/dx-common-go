@@ -4,13 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/datakaveri/dx-common-go/internal/resilience"
 )
 
 // tokenSource fetches and caches a Keycloak service-account token via the
@@ -20,26 +19,22 @@ type tokenSource struct {
 	cfg  Config
 	http *http.Client
 
-	mu        sync.Mutex
-	token     string
-	expiresAt time.Time
+	mu           sync.Mutex
+	token        string
+	expiresAt    time.Time
+	failures     int
+	cooldownEnd  time.Time
 }
 
+const (
+	tokenBreakerThreshold = 5
+	tokenBreakerCooldown  = 15 * time.Second
+)
+
 func newTokenSource(cfg Config) *tokenSource {
-	// The client-credentials token grant is safe to retry (it just issues a
-	// fresh token), so POST is opted in; a breaker fails fast when Keycloak is
-	// down instead of stalling every caller behind the full timeout.
-	httpClient := resilience.NewHTTPClient(
-		resilience.WithClientTimeout(10*time.Second),
-		resilience.WithRetryMethods(http.MethodPost),
-		resilience.WithBreaker(resilience.NewCircuitBreaker(
-			resilience.WithFailureThreshold(5),
-			resilience.WithCooldown(15*time.Second),
-		)),
-	)
 	return &tokenSource{
 		cfg:  cfg,
-		http: httpClient,
+		http: &http.Client{Timeout: 10 * time.Second},
 	}
 }
 
@@ -51,6 +46,9 @@ func (t *tokenSource) Token(ctx context.Context) (string, error) {
 	if t.token != "" && time.Now().Add(30*time.Second).Before(t.expiresAt) {
 		return t.token, nil
 	}
+	if !t.cooldownEnd.IsZero() && time.Now().Before(t.cooldownEnd) {
+		return "", fmt.Errorf("appid token: circuit breaker open until %s", t.cooldownEnd.UTC().Format(time.RFC3339))
+	}
 
 	form := url.Values{
 		"grant_type":    {"client_credentials"},
@@ -58,22 +56,52 @@ func (t *tokenSource) Token(ctx context.Context) (string, error) {
 		"client_secret": {t.cfg.ClientSecret},
 		"scope":         {t.cfg.scope()},
 	}
+	encoded := form.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.cfg.TokenURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return "", fmt.Errorf("appid token: build request: %w", err)
+	var resp *http.Response
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(time.Duration(attempt) * 50 * time.Millisecond):
+			}
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.cfg.TokenURL, strings.NewReader(encoded))
+		if err != nil {
+			return "", fmt.Errorf("appid token: build request: %w", err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+		resp, lastErr = t.http.Do(req)
+		if lastErr == nil && resp.StatusCode < http.StatusInternalServerError && resp.StatusCode != http.StatusTooManyRequests {
+			break
+		}
+		if resp != nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			resp = nil
+		}
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	resp, err := t.http.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("appid token: request: %w", err)
+	if lastErr != nil {
+		t.recordFailure()
+		return "", fmt.Errorf("appid token: request: %w", lastErr)
+	}
+	if resp == nil {
+		t.recordFailure()
+		return "", fmt.Errorf("appid token: keycloak unavailable after retries")
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode >= http.StatusInternalServerError {
+			t.recordFailure()
+		}
 		return "", fmt.Errorf("appid token: keycloak returned %d", resp.StatusCode)
 	}
+	t.failures = 0
+	t.cooldownEnd = time.Time{}
 
 	var body struct {
 		AccessToken string `json:"access_token"`
@@ -89,4 +117,12 @@ func (t *tokenSource) Token(ctx context.Context) (string, error) {
 	t.token = body.AccessToken
 	t.expiresAt = time.Now().Add(time.Duration(body.ExpiresIn) * time.Second)
 	return t.token, nil
+}
+
+func (t *tokenSource) recordFailure() {
+	t.failures++
+	if t.failures >= tokenBreakerThreshold {
+		t.cooldownEnd = time.Now().Add(tokenBreakerCooldown)
+		t.failures = 0
+	}
 }

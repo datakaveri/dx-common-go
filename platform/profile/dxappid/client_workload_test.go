@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/metadata"
 
 	"github.com/datakaveri/dx-common-go/apis/appidpb"
+	"github.com/datakaveri/dx-common-go/platform/security/identity"
 )
 
 // fakeVerifier answers VerifyAppId and records the metadata of each call.
@@ -67,8 +68,10 @@ func TestVerifyAppIdWorkloadMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
-	if u.ID != "owner-1" || u.AppID != "app-1" || len(u.Scopes) != 1 || u.Scopes[0].Scope != "data-access" || u.OrganisationID != "org-1" {
-		t.Fatalf("user = %+v", u)
+	if u.ID != "owner-1" || u.Org != "org-1" || u.Delegation == nil ||
+		u.Delegation.Kind != identity.KindApp || u.Delegation.Actor != "app-1" ||
+		len(u.Delegation.Scopes) != 1 || u.Delegation.Scopes[0].Name != "data-access" {
+		t.Fatalf("subject = %+v (delegation=%+v)", u, u.Delegation)
 	}
 	md := f.calls[0]
 	if got := md.Get("x-dx-workload"); len(got) != 1 || got[0] != "Bearer wl-token" || tokens.dest != "dx-user-go" {
