@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+
+	"github.com/datakaveri/dx-common-go/platform/http/style"
 )
 
 // Middleware (authentication, OpenAPI validation, …) answers a refusal itself
@@ -110,10 +112,12 @@ func copyHeader(dst, src http.Header) {
 	}
 }
 
-// renders is mw as the router installs it: through the ProblemWriter when the
-// service set one, else exactly as given.
+// renders is mw as the router installs it: through throughWriter whenever the
+// service set a custom ProblemWriter OR a non-DX response Style (Plain RFC 9457
+// or custom Envelope), so auth refusals never leak urn:dx envelopes on Plain
+// or Envelope routers while DX routers stay byte-for-byte unchanged.
 func (spec RouterSpec) renders(mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
-	if spec.ProblemWriter == nil {
+	if spec.ProblemWriter == nil && (spec.Style == nil || spec.Style.Format == style.DX) {
 		return mw
 	}
 	return throughWriter(mw)

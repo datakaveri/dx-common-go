@@ -128,6 +128,11 @@ type Driver struct {
 	// config type. It lets a config check (DX_BOOT_MODE=config-check) decode
 	// and validate the block without opening anything. Optional.
 	Config func() any
+	// Check, when set, runs additional configuration checks during
+	// Plan.CheckConfig without opening network connections. Multi-section
+	// drivers such as DXIdentity use it to validate companion blocks (jwt,
+	// workload_verifier) alongside their primary Section. Optional.
+	Check func(Source) error
 	// Open builds and connects the component. It should verify the backend
 	// is reachable, so a wrong address fails the boot with the driver named.
 	Open func(ctx context.Context, env *Env) (*Unit, error)

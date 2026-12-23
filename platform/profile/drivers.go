@@ -105,6 +105,14 @@ var (
 		Section:  "auth",
 		Defaults: map[string]any{"trust_subject_headers": true},
 		Config:   func() any { return new(dxAuthConfig) },
+		Check: func(src stack.Source) error {
+			var jwt dxjwt.Config
+			var wcfg workload.VerifierConfig
+			return errors.Join(
+				src.Decode("jwt", &jwt, nil),
+				src.Decode("workload_verifier", &wcfg, nil),
+			)
+		},
 		Open: func(_ context.Context, env *stack.Env) (*stack.Unit, error) {
 			var cfg dxAuthConfig
 			if err := env.Config(&cfg); err != nil {
@@ -186,11 +194,35 @@ func oidcDriver(name, summary string) stack.Driver {
 				return nil, err
 			}
 			// Only the bearer-token path: no gateway headers, no synthetic
-			// development user.
-			auth := middleware.Resolve(middleware.AuthConfig{JWT: cfg.jwt()})
-			return &stack.Unit{Value: stack.Authenticator(auth)}, nil
+			// development user. Build both required and optional checks so
+			// httpx.Optional() routes serve anonymous callers cleanly under
+			// RouterSpec{App: app}.
+			ac := middleware.AuthConfig{JWT: cfg.jwt()}
+			reqAuth := middleware.Resolve(ac)
+			ac.Mode = middleware.Optional
+			optAuth := middleware.Resolve(ac)
+			return &stack.Unit{Value: &oidcAuth{authenticate: reqAuth, optional: optAuth}}, nil
 		},
 	}
+}
+
+type oidcAuth struct {
+	authenticate stack.Authenticator
+	optional     stack.Authenticator
+}
+
+func (a *oidcAuth) Authenticator() stack.Authenticator {
+	if a == nil {
+		return nil
+	}
+	return a.authenticate
+}
+
+func (a *oidcAuth) OptionalAuthenticator() stack.Authenticator {
+	if a == nil {
+		return nil
+	}
+	return a.optional
 }
 
 type dxAuthConfig struct {

@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -71,6 +72,11 @@ type AuthSpec struct {
 	// dependency on JWT or workload verification — an edge package should route and
 	// render, not decide what a valid credential is.
 	Authenticate func(http.Handler) http.Handler
+	// OptionalAuthenticate verifies a credential when one is present and passes
+	// anonymous callers through untouched, for routes marked httpx.Optional().
+	// Populated automatically by RouterSpec{App: app} when the identity driver
+	// supports optional resolution.
+	OptionalAuthenticate func(http.Handler) http.Handler
 	// AllowAnonymous lets an unauthenticated request reach a non-Public route.
 	//
 	// It is spelled as an opt-OUT so the zero value is the safe one: a service
@@ -231,6 +237,22 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 	for _, mw := range globalStack(log, cors) {
 		r.Use(mw)
 	}
+	// Recover inside globalStack as well so handler/middleware panics carry
+	// request_id and trace_id, emit an access log line, and increment 5xx RED
+	// metrics (while the outer recoverPanics above guards globalStack itself).
+	r.Use(recoverPanics(log))
+
+	if spec.URNs != "" {
+		urns := spec.URNs
+		r.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				next.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), routerURNsKey{}, urns)))
+			})
+		})
+	}
+
+	maxBody := resolveMaxBodyBytes(spec.MaxBodyBytes)
+	r.Use(carryMaxBody(maxBody))
 
 	// Service middleware last, so it sees a request that already carries a
 	// request id and a trace context.
@@ -240,12 +262,24 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 
 	// The OpenAPI check after the service's middleware, where services
 	// placed it when they wired it themselves (an audit layer then records a
-	// refused request too). It writes through the router's error writer.
+	// refused request too). Enforce MaxBodyBytes before OpenAPI buffers the
+	// request body on non-streaming routes so oversized unauthenticated
+	// payloads cannot exhaust memory.
 	if spec.OpenAPI != nil {
-		o := &options{log: log}
-		r.Use(spec.OpenAPI.Validator(func(w http.ResponseWriter, req *http.Request, err error) {
+		streamMatcher := buildStreamMatcher(spec.Base, sets)
+		o := &options{log: log, urns: spec.URNs}
+		validatorMW := spec.OpenAPI.Validator(func(w http.ResponseWriter, req *http.Request, err error) {
 			writeError(w, req, err, o)
-		}))
+		})
+		r.Use(func(next http.Handler) http.Handler {
+			checked := validatorMW(next)
+			return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if maxBody > 0 && req.Body != nil && (streamMatcher == nil || !streamMatcher(req)) {
+					req.Body = http.MaxBytesReader(w, req.Body, maxBody)
+				}
+				checked.ServeHTTP(w, req)
+			})
+		})
 	}
 
 	// Publish the service's error mappers so every handler adapter under this
@@ -333,19 +367,29 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 	}
 
 	r.Route(base, func(br chi.Router) {
-		// Carry the effective body cap so the binder and BodyReader enforce the
-		// operator-configured limit for every route under Base. Registered
-		// before any route on br, as chi requires, and only under Base — the
-		// health, metrics and docs endpoints decode no bodies.
-		br.Use(carryMaxBody(resolveMaxBodyBytes(spec.MaxBodyBytes)))
-
-		public, protected := splitRoutes(sets)
+		public, optional, protected := splitRoutesThree(sets)
 
 		// perRoute adds the timeout and compression, which are per-route rather
 		// than global because both break a streaming response: a deadline kills
 		// an SSE stream mid-flight and a buffering compressor withholds events.
 		for _, rt := range public {
 			br.Method(rt.Method, rt.Path, perRoute(rt.Handler, rt.Stream, timeout))
+		}
+
+		if len(optional) > 0 {
+			br.Group(func(or chi.Router) {
+				optAuth := spec.Auth.OptionalAuthenticate
+				if optAuth == nil {
+					optAuth = spec.Auth.Authenticate
+				}
+				if optAuth != nil {
+					or.Use(spec.renders(optAuth))
+				}
+				or.Use(recordSubject)
+				for _, rt := range optional {
+					or.Method(rt.Method, rt.Path, perRoute(rt.Handler, rt.Stream, timeout))
+				}
+			})
 		}
 
 		if len(protected) == 0 {
@@ -359,13 +403,6 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 			pr.Use(recordSubject)
 			for _, rt := range protected {
 				h := rt.Handler
-				if rt.Optional {
-					// No subject gate: anonymity is the point. The resolver
-					// still ran, so an identified caller reaches the handler
-					// with their Subject on the context.
-					pr.Method(rt.Method, rt.Path, perRoute(h, rt.Stream, timeout))
-					continue
-				}
 				if len(rt.Roles) > 0 {
 					h = requireRoles(h, rt.Roles, spec.Mappers, log)
 				} else if !spec.Auth.AllowAnonymous {
@@ -385,20 +422,57 @@ func NewRouter(spec RouterSpec, sets ...RouteSet) http.Handler {
 	return r
 }
 
-// splitRoutes separates public from protected routes, flattening each set's
-// prefix into the route path.
-func splitRoutes(sets []RouteSet) (public, protected []Route) {
+type routerURNsKey struct{}
+
+func routerURNs(r *http.Request) URNSpace {
+	if r == nil {
+		return ""
+	}
+	u, _ := r.Context().Value(routerURNsKey{}).(URNSpace)
+	return u
+}
+
+func buildStreamMatcher(base string, sets []RouteSet) func(*http.Request) bool {
+	if base == "" {
+		base = "/"
+	}
+	var count int
+	mux := chi.NewRouter()
+	mux.Route(base, func(br chi.Router) {
+		for _, set := range sets {
+			for _, rt := range set.Routes {
+				if rt.Stream {
+					count++
+					br.MethodFunc(rt.Method, joinPath(set.Prefix, rt.Path), func(http.ResponseWriter, *http.Request) {})
+				}
+			}
+		}
+	})
+	if count == 0 {
+		return nil
+	}
+	return func(r *http.Request) bool {
+		return mux.Match(chi.NewRouteContext(), r.Method, r.URL.Path)
+	}
+}
+
+// splitRoutesThree separates public, optional-auth, and required-auth routes,
+// flattening each set's prefix into the route path.
+func splitRoutesThree(sets []RouteSet) (public, optional, protected []Route) {
 	for _, set := range sets {
 		for _, rt := range set.Routes {
 			rt.Path = joinPath(set.Prefix, rt.Path)
-			if rt.Public {
+			switch {
+			case rt.Public:
 				public = append(public, rt)
-			} else {
+			case rt.Optional:
+				optional = append(optional, rt)
+			default:
 				protected = append(protected, rt)
 			}
 		}
 	}
-	return public, protected
+	return public, optional, protected
 }
 
 func joinPath(prefix, path string) string {

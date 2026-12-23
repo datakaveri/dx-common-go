@@ -41,6 +41,13 @@ func (spec RouterSpec) fromApp() RouterSpec {
 	}
 	if spec.Auth.Authenticate == nil {
 		spec.Auth.Authenticate = spec.App.Authenticator()
+		if spec.Auth.OptionalAuthenticate == nil {
+			if opt, ok := spec.App.(interface {
+				OptionalAuthenticator() func(http.Handler) http.Handler
+			}); ok {
+				spec.Auth.OptionalAuthenticate = opt.OptionalAuthenticator()
+			}
+		}
 	}
 	if spec.Style == nil {
 		spec.Style = spec.App.ResponseStyle()

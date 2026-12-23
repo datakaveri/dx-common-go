@@ -144,8 +144,8 @@ func BodyReader(r *http.Request) io.Reader {
 // bind decodes an inbound request into Req.
 //
 // Precedence is fixed — path → query → header → body — so it is never ambiguous
-// which source won. A field with no tag and no recognised embedded type is left
-// alone, which lets a request struct carry computed fields.
+// which source won. Mark exported computed fields with `json:"-"` (or keep them
+// unexported) so encoding/json does not populate them from a JSON request body.
 func bind[Req any](r *http.Request) (Req, error) {
 	var req Req
 
@@ -395,6 +395,14 @@ func setField(v reflect.Value, name, raw string) error {
 	if raw == "" {
 		return nil
 	}
+	if v.Kind() == reflect.Pointer {
+		elem := reflect.New(v.Type().Elem())
+		if err := setField(elem.Elem(), name, raw); err != nil {
+			return err
+		}
+		v.Set(elem)
+		return nil
+	}
 	switch v.Kind() {
 	case reflect.String:
 		v.SetString(raw)
@@ -415,19 +423,19 @@ func setField(v reflect.Value, name, raw string) error {
 			return nil
 		}
 		n, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
+		if err != nil || v.OverflowInt(n) {
 			return errors.Validation(fmt.Sprintf("%s must be an integer", fieldName(name)))
 		}
 		v.SetInt(n)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		n, err := strconv.ParseUint(raw, 10, 64)
-		if err != nil {
+		if err != nil || v.OverflowUint(n) {
 			return errors.Validation(fmt.Sprintf("%s must be a non-negative integer", fieldName(name)))
 		}
 		v.SetUint(n)
 	case reflect.Float32, reflect.Float64:
 		f, err := strconv.ParseFloat(raw, 64)
-		if err != nil {
+		if err != nil || v.OverflowFloat(f) {
 			return errors.Validation(fmt.Sprintf("%s must be a number", fieldName(name)))
 		}
 		v.SetFloat(f)
@@ -440,7 +448,7 @@ func setField(v reflect.Value, name, raw string) error {
 			}
 			return nil
 		}
-		return errors.Internal(fmt.Sprintf("cannot bind %s into %s", fieldName(name), v.Type()))
+		return errors.Internal(fmt.Sprintf("cannot bind %s", fieldName(name)))
 	}
 	return nil
 }

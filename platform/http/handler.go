@@ -245,8 +245,12 @@ func NotModified(etag string) Response {
 // ── rendering ──────────────────────────────────────────────────────────────
 
 func writeResult[Res any](w http.ResponseWriter, r *http.Request, res Res, o *options) {
+	urns := o.urns
+	if urns == "" {
+		urns = routerURNs(r)
+	}
 	status := http.StatusOK
-	urn := o.urns.Success()
+	urn := urns.Success()
 	var body any = res
 	var info *paging.Info
 
@@ -254,7 +258,7 @@ func writeResult[Res any](w http.ResponseWriter, r *http.Request, res Res, o *op
 	case Response:
 		// A Handle handler that returned a Response: honour it rather than
 		// wrapping a writer in an envelope.
-		if err := v.Write(w, nil); err != nil && !IsClientGone(err) {
+		if err := v.Write(w, r); err != nil && !IsClientGone(err) {
 			o.logger(r).ErrorContext(r.Context(), "writing response failed", dxlog.Err(err))
 		}
 		return
@@ -267,7 +271,7 @@ func writeResult[Res any](w http.ResponseWriter, r *http.Request, res Res, o *op
 	// through an interface rather than a type switch on Created[T] because Go
 	// cannot switch on a generic instantiation.
 	if c, ok := any(res).(interface{ createdValue() any }); ok {
-		status, urn, body = http.StatusCreated, o.urns.Created(), c.createdValue()
+		status, urn, body = http.StatusCreated, urns.Created(), c.createdValue()
 	} else if a, ok := any(res).(interface{ acceptedValue() any }); ok {
 		status, body = http.StatusAccepted, a.acceptedValue()
 	} else if p, ok := any(res).(interface{ Parts() (any, paging.Info) }); ok {

@@ -35,6 +35,7 @@ import (
 
 	"github.com/datakaveri/dx-common-go/internal/observability"
 	"github.com/datakaveri/dx-common-go/platform/config"
+	dxmigrate "github.com/datakaveri/dx-common-go/platform/database/migrate"
 	dxsql "github.com/datakaveri/dx-common-go/platform/database/sql"
 	"github.com/datakaveri/dx-common-go/platform/observability/health"
 	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
@@ -79,12 +80,8 @@ type Spec[C config.Configurer] struct {
 	// Nil means the service serves no gRPC and no socket is opened.
 	//
 	// It returns an INTERFACE, and the service builds the concrete server with
-	// platform/grpc/server.New. That indirection is not ceremony: bootstrap is
-	// imported by every service's main, so importing the gRPC server here links
-	// gRPC into all 24 modules — which broke dx-notification-go's build
-	// outright, exactly as platform/http/middleware → workload → resilience →
-	// gRPC did during P0-2 and forced the issuer package to be split out.
-	// Inverting it means only a service that actually serves gRPC pays for it.
+	// platform/grpc/server.New so bootstrap stays decoupled from the gRPC
+	// server implementation and interceptor wiring.
 	//
 	// Called after Wire, so the implementation can close over the object graph
 	// Wire built, and before serve, so a misconfigured surface fails the boot
@@ -376,6 +373,15 @@ func run[C config.Configurer](spec Spec[C]) error {
 	//     tested. Deliberately not a config key either — it must be readable
 	//     before any config exists.
 	if mode == modeConfigCheck {
+		if _, err := newLogger(base, spec.Name, spec.Version); err != nil {
+			return fmt.Errorf("build logger: %w", err)
+		}
+		if base.SchemaMode != "" &&
+			base.SchemaMode != dxmigrate.ModeMigrate &&
+			base.SchemaMode != dxmigrate.ModeNone {
+			return fmt.Errorf("schema_mode=%q is not valid (want %q or %q)",
+				base.SchemaMode, dxmigrate.ModeMigrate, dxmigrate.ModeNone)
+		}
 		if plan != nil {
 			if err := plan.CheckConfig(src); err != nil {
 				return fmt.Errorf("stack: %w", err)
@@ -728,11 +734,22 @@ func (a *App[C]) serve(ctx context.Context, handler http.Handler, base config.Ba
 	for i := len(a.closers) - 1; i >= 0; i-- {
 		c := a.closers[i]
 		start := time.Now()
-		if err := c.fn(closeCtx); err != nil {
-			a.logger().WarnContext(closeCtx, "closer failed", slog.String("name", c.name), dxlog.Err(err))
+		cCtx := closeCtx
+		var cCancel context.CancelFunc
+		if i == 0 && c.name == "observability" && closeCtx.Err() != nil {
+			// Reserve a brief telemetry flush window even if an earlier closer
+			// consumed the shared deadline.
+			cCtx, cCancel = context.WithTimeout(logCtx, 2*time.Second)
+		}
+		err := c.fn(cCtx)
+		if cCancel != nil {
+			cCancel()
+		}
+		if err != nil {
+			a.logger().WarnContext(cCtx, "closer failed", slog.String("name", c.name), dxlog.Err(err))
 			continue
 		}
-		a.logger().InfoContext(closeCtx, "closed", slog.String("name", c.name),
+		a.logger().InfoContext(cCtx, "closed", slog.String("name", c.name),
 			slog.Duration("took", time.Since(start)))
 	}
 

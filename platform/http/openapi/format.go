@@ -1,8 +1,12 @@
 package openapi
 
 import (
+	"sync"
+
 	"github.com/getkin/kin-openapi/openapi3"
 )
+
+var formatMu sync.Mutex
 
 // DefineStringFormat makes request checking enforce `format: <name>` on
 // string values: a value must match pattern, a Go regular expression. A
@@ -21,5 +25,7 @@ import (
 // regexp.MustCompile: a broken pattern is a programming mistake, found at
 // start-up.
 func DefineStringFormat(name, pattern string) {
+	formatMu.Lock()
+	defer formatMu.Unlock()
 	openapi3.DefineStringFormatValidator(name, openapi3.NewRegexpFormatValidator(pattern))
 }
