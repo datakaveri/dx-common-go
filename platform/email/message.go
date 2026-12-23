@@ -90,7 +90,7 @@ func (a Attachment) Validate() error {
 }
 
 func validFileName(s string) bool {
-	if s == "" || len(s) > maxFileName || s == "." || s == ".." || strings.ContainsAny(s, `/\`) {
+	if s == "" || len(s) > maxFileName || s == "." || s == ".." || strings.ContainsAny(s, `/\";`) {
 		return false
 	}
 	for _, r := range s {

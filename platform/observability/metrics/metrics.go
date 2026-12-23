@@ -1,9 +1,9 @@
 // Package metrics is how a service exposes and records metrics, without
 // naming the metrics library.
 //
-// The platform records the standard ones itself (HTTP requests by route, gRPC
-// calls, scheduled jobs, the database pool, rate limits). A service adds its
-// own business counters here and mounts Handler at /metrics:
+// The platform records HTTP RED metrics by route, scheduled job metrics,
+// workload verification outcomes, and rate-limit outcomes automatically. A
+// service adds its own business counters here and mounts Handler at /metrics:
 //
 //	var grants = metrics.NewCounter("acl_grants_total", "Grants issued, by outcome.", "outcome")
 //	grants.Inc("approved")

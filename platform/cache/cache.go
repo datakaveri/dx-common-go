@@ -275,8 +275,12 @@ func (s *scope) Allow(ctx context.Context, key string, limit int, window time.Du
 	if window <= 0 {
 		return false, 0, fmt.Errorf("cache: rate-limit window must be positive, got %v", window)
 	}
+	trimmedKey := strings.Trim(key, keySeparator)
+	if trimmedKey == "" {
+		trimmedKey = "_default"
+	}
 	slot := time.Now().UnixNano() / int64(window)
-	windowKey := fmt.Sprintf("%s%s%d", s.Key(key), keySeparator, slot)
+	windowKey := fmt.Sprintf("%s%s%d", s.Key(trimmedKey), keySeparator, slot)
 
 	n, err := s.store.Incr(ctx, windowKey, window)
 	if err != nil {

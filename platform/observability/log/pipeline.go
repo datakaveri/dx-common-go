@@ -3,6 +3,7 @@ package log
 import (
 	"context"
 	"log/slog"
+	"net/http"
 )
 
 // pipeline is the slog.Handler behind every platform logger. It runs the
@@ -174,13 +175,64 @@ func appendClean(dst []slog.Attr, a slog.Attr) []slog.Attr {
 	case slog.KindString:
 		a.Value = slog.StringValue(maskBearer(a.Value.String()))
 	case slog.KindAny:
-		if err, ok := a.Value.Any().(error); ok && err != nil {
-			dst = append(dst, slog.String(a.Key, maskBearer(err.Error())))
-			if a.Key == ErrorKey {
-				dst = appendErrorFacts(dst, err)
+		switch v := a.Value.Any().(type) {
+		case error:
+			if v != nil {
+				dst = append(dst, slog.String(a.Key, maskBearer(v.Error())))
+				if a.Key == ErrorKey {
+					dst = appendErrorFacts(dst, v)
+				}
+				return dst
 			}
-			return dst
+		case http.Header:
+			return appendCleanGroupMapSlice(dst, a.Key, map[string][]string(v))
+		case map[string][]string:
+			return appendCleanGroupMapSlice(dst, a.Key, v)
+		case map[string]string:
+			return appendCleanGroupMapString(dst, a.Key, v)
+		case map[string]any:
+			return appendCleanGroupMapAny(dst, a.Key, v)
 		}
 	}
 	return append(dst, a)
+}
+
+func appendCleanGroupMapSlice(dst []slog.Attr, key string, m map[string][]string) []slog.Attr {
+	var inner []slog.Attr
+	for k, vals := range m {
+		if prohibited(k) {
+			continue
+		}
+		cleaned := make([]string, len(vals))
+		for i, s := range vals {
+			cleaned[i] = maskBearer(s)
+		}
+		inner = append(inner, slog.Any(k, cleaned))
+	}
+	if len(inner) == 0 {
+		return dst
+	}
+	return append(dst, slog.Attr{Key: key, Value: slog.GroupValue(inner...)})
+}
+
+func appendCleanGroupMapString(dst []slog.Attr, key string, m map[string]string) []slog.Attr {
+	var inner []slog.Attr
+	for k, v := range m {
+		inner = appendClean(inner, slog.String(k, v))
+	}
+	if len(inner) == 0 {
+		return dst
+	}
+	return append(dst, slog.Attr{Key: key, Value: slog.GroupValue(inner...)})
+}
+
+func appendCleanGroupMapAny(dst []slog.Attr, key string, m map[string]any) []slog.Attr {
+	var inner []slog.Attr
+	for k, v := range m {
+		inner = appendClean(inner, slog.Any(k, v))
+	}
+	if len(inner) == 0 {
+		return dst
+	}
+	return append(dst, slog.Attr{Key: key, Value: slog.GroupValue(inner...)})
 }

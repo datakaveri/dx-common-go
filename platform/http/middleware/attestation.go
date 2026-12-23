@@ -3,11 +3,14 @@ package middleware
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 
 	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 	"github.com/datakaveri/dx-common-go/platform/authz/attestation"
 	"github.com/datakaveri/dx-common-go/platform/authz/decision"
+	dxlog "github.com/datakaveri/dx-common-go/platform/observability/log"
+	"github.com/datakaveri/dx-common-go/platform/security/identity"
 )
 
 type obligationsCtxKey struct{}
@@ -62,7 +65,18 @@ func AttestationGuard(cfg AttestationConfig) func(http.Handler) http.Handler {
 			}
 			att, err := cfg.Enforcer.Enforce(token, opID, resType, resID)
 			if err != nil {
-				denyAttestation(w, err.Error())
+				slog.Default().WarnContext(r.Context(), "attestation rejected",
+					slog.String("path", r.URL.Path), dxlog.Err(err))
+				denyAttestation(w, "data-access attestation is invalid or not permitted for this request")
+				return
+			}
+			// Bind the attestation's subject to the authenticated caller on the
+			// request context whenever both are present so User A cannot replay
+			// an attestation minted for User B.
+			if caller, ok := identity.From(r.Context()); ok && caller.ID != "" && att.Subject != "" && att.Subject != caller.ID {
+				slog.Default().WarnContext(r.Context(), "attestation subject mismatch",
+					slog.String("caller_id", caller.ID), slog.String("attestation_sub", att.Subject))
+				denyAttestation(w, "data-access attestation does not match the authenticated caller")
 				return
 			}
 			ctx := context.WithValue(r.Context(), obligationsCtxKey{}, att.Obligations)

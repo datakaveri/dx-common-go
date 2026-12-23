@@ -153,3 +153,102 @@ func loggingInterceptor(log *slog.Logger) grpc.UnaryServerInterceptor {
 		return resp, err
 	}
 }
+
+type wrappedServerStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (s *wrappedServerStream) Context() context.Context { return s.ctx }
+
+func withStreamCtx(ss grpc.ServerStream, ctx context.Context) grpc.ServerStream {
+	return &wrappedServerStream{ServerStream: ss, ctx: ctx}
+}
+
+func recoveryStreamInterceptor(log *slog.Logger) grpc.StreamServerInterceptor {
+	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) (err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				log.ErrorContext(ss.Context(), "panic in grpc stream handler",
+					slog.String("method", info.FullMethod),
+					slog.Any("panic", r),
+					slog.String("stack", string(debug.Stack())))
+				err = status.Error(codes.Internal, "internal error")
+			}
+		}()
+		return handler(srv, ss)
+	}
+}
+
+func correlationStreamInterceptor() grpc.StreamServerInterceptor {
+	return func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		ctx := ss.Context()
+		md, _ := metadata.FromIncomingContext(ctx)
+		if ids := md.Get(requestIDKey); len(ids) > 0 && ids[0] != "" && len(ids[0]) <= maxRequestIDLen {
+			ss = withStreamCtx(ss, dxlog.With(ctx, slog.String("request_id", ids[0])))
+		}
+		return handler(srv, ss)
+	}
+}
+
+func loggingStreamInterceptor(log *slog.Logger) grpc.StreamServerInterceptor {
+	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		start := time.Now()
+		err := handler(srv, ss)
+		ctx := ss.Context()
+		attrs := []slog.Attr{
+			slog.String("method", info.FullMethod),
+			slog.Duration("took", time.Since(start)),
+			slog.String("code", status.Code(err).String()),
+		}
+		if err != nil {
+			log.LogAttrs(ctx, slog.LevelWarn, "grpc stream failed", append(attrs, dxlog.Err(err))...)
+		} else {
+			log.LogAttrs(ctx, slog.LevelDebug, "grpc stream", attrs...)
+		}
+		return err
+	}
+}
+
+func workloadStreamInterceptor(v *workload.Verifier, log *slog.Logger) grpc.StreamServerInterceptor {
+	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		ctx := ss.Context()
+		md, _ := metadata.FromIncomingContext(ctx)
+		h := dxgrpc.MDToHeader(md)
+		p, err := v.VerifyRequest(&http.Request{Header: h})
+		if err != nil {
+			log.WarnContext(ctx, "workload verification failed",
+				slog.String("method", info.FullMethod), dxlog.Err(err))
+			return status.Error(codes.Unauthenticated, "workload verification failed")
+		}
+		if dxheaders.Asserts(h) && !v.MayAssertSubject(p) {
+			return status.Errorf(codes.PermissionDenied,
+				"workload %q may not assert a subject", p.ID)
+		}
+		return handler(srv, withStreamCtx(ss, workload.With(ctx, p)))
+	}
+}
+
+func subjectStreamInterceptor() grpc.StreamServerInterceptor {
+	return func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		ctx := ss.Context()
+		md, _ := metadata.FromIncomingContext(ctx)
+		user, err := dxheaders.Parse(dxgrpc.MDToHeader(md))
+		switch {
+		case err == nil:
+			if _, verified := workload.From(ctx); !verified {
+				return status.Error(codes.Unauthenticated,
+					"subject metadata requires a verified workload caller")
+			}
+			ctx = auth.WithUser(ctx, user)
+			if sub, ok := subjectmap.FromUser(user); ok {
+				ctx = identity.With(ctx, sub)
+			}
+			return handler(srv, withStreamCtx(ss, ctx))
+		case errors.Is(err, dxheaders.ErrNoSubject):
+			return handler(srv, ss)
+		default:
+			return status.Error(codes.Unauthenticated, "invalid subject metadata")
+		}
+	}
+}

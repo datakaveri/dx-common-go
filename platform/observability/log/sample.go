@@ -1,7 +1,6 @@
 package log
 
 import (
-	"hash/fnv"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -20,9 +19,9 @@ const (
 
 // sampler bounds how often one message can be written per second, so a hot
 // loop failing the same way does not flood the log store. It counts per
-// (level, message) bucket in fixed arrays with atomics: no allocation, no
-// lock, and memory that does not grow with the number of distinct messages.
-// Two messages that hash to one bucket share a budget, as in zap.
+// (level, message) bucket in fixed arrays with atomics: lock-free, and memory
+// that does not grow with the number of distinct messages. Two messages that
+// hash to one bucket share a budget, as in zap.
 type sampler struct {
 	counts [sampleLevels][sampleBuckets]counter
 }
@@ -39,11 +38,25 @@ func (s *sampler) allow(l slog.Level, msg string, t time.Time) bool {
 	if t.IsZero() {
 		t = time.Now()
 	}
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(msg))
-	c := &s.counts[levelIndex(l)][h.Sum32()%sampleBuckets]
+	h := fnv32aString(msg)
+	c := &s.counts[levelIndex(l)][h%sampleBuckets]
 	n := c.incCheckReset(t)
 	return n <= sampleFirst || (n-sampleFirst)%sampleThereafter == 0
+}
+
+// fnv32aString computes FNV-1a 32-bit without allocating a hash.Hash32 or
+// copying msg into a []byte slice on the hot path.
+func fnv32aString(s string) uint32 {
+	const (
+		offset32 = 2166136261
+		prime32  = 16777619
+	)
+	var h uint32 = offset32
+	for i := 0; i < len(s); i++ {
+		h ^= uint32(s[i])
+		h *= prime32
+	}
+	return h
 }
 
 func levelIndex(l slog.Level) int {
@@ -60,17 +73,17 @@ func levelIndex(l slog.Level) int {
 }
 
 // incCheckReset counts one record, starting a new window when the current one
-// has passed. When two goroutines race to start the window, the loser just
-// counts into it.
+// has passed. Only the goroutine that wins CompareAndSwap resets c.n, so a
+// racing loser cannot overwrite the new window's counter back to 1.
 func (c *counter) incCheckReset(t time.Time) uint64 {
 	now := t.UnixNano()
 	resetAt := c.resetAt.Load()
 	if resetAt > now {
 		return c.n.Add(1)
 	}
-	c.n.Store(1)
-	if !c.resetAt.CompareAndSwap(resetAt, now+sampleTick.Nanoseconds()) {
-		return c.n.Add(1)
+	if c.resetAt.CompareAndSwap(resetAt, now+sampleTick.Nanoseconds()) {
+		c.n.Store(1)
+		return 1
 	}
-	return 1
+	return c.n.Add(1)
 }

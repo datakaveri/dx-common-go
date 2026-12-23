@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
@@ -113,14 +115,40 @@ func (c *Client) DeleteObject(ctx context.Context, key string) error {
 
 // CopyObject copies srcKey to dstKey within the bucket.
 func (c *Client) CopyObject(ctx context.Context, srcKey, dstKey string) error {
+	if err := validObjectKey(srcKey); err != nil {
+		return fmt.Errorf("s3.CopyObject src: %w", err)
+	}
+	if err := validObjectKey(dstKey); err != nil {
+		return fmt.Errorf("s3.CopyObject dst: %w", err)
+	}
 	if _, err := c.api.CopyObject(ctx, &awss3.CopyObjectInput{
 		Bucket:     aws.String(c.bucket),
-		CopySource: aws.String(c.bucket + "/" + srcKey),
+		CopySource: aws.String(url.PathEscape(c.bucket) + "/" + escapeObjectKey(srcKey)),
 		Key:        aws.String(dstKey),
 	}); err != nil {
 		return fmt.Errorf("s3.CopyObject %q -> %q: %w", srcKey, dstKey, err)
 	}
 	return nil
+}
+
+func validObjectKey(key string) error {
+	if key == "" || strings.ContainsRune(key, 0) {
+		return errors.New("invalid object key")
+	}
+	for _, seg := range strings.Split(strings.ReplaceAll(key, `\`, "/"), "/") {
+		if seg == ".." {
+			return errors.New("object key must not contain '..' path traversal")
+		}
+	}
+	return nil
+}
+
+func escapeObjectKey(key string) string {
+	parts := strings.Split(key, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return strings.Join(parts, "/")
 }
 
 // IsNotFound reports whether err is the backend saying the object or upload

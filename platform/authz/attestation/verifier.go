@@ -70,6 +70,10 @@ func StaticKey(kid string, pub ed25519.PublicKey) func(string) (ed25519.PublicKe
 // single-use. It returns the attestation on success. A data plane that cannot
 // verify MUST deny.
 func (v *Verifier) Verify(token string) (*Attestation, error) {
+	return v.verify(token, nil)
+}
+
+func (v *Verifier) verify(token string, preGuard func(*Attestation) error) (*Attestation, error) {
 	c, err := parseAndVerifySignature(token, v.keys)
 	if err != nil {
 		return nil, err
@@ -86,7 +90,16 @@ func (v *Verifier) Verify(token string) (*Attestation, error) {
 	if v.now().After(exp.Add(v.leeway)) {
 		return nil, fmt.Errorf("attestation: expired")
 	}
+	att := c.toAttestation(c.Iss)
+	if preGuard != nil {
+		if err := preGuard(&att); err != nil {
+			return nil, err
+		}
+	}
 	if v.guard != nil {
+		if c.Jti == "" {
+			return nil, fmt.Errorf("attestation: missing jti")
+		}
 		ok, gerr := v.guard.Use(c.Jti, exp)
 		if gerr != nil {
 			return nil, fmt.Errorf("attestation: replay guard: %w", gerr)
@@ -95,22 +108,20 @@ func (v *Verifier) Verify(token string) (*Attestation, error) {
 			return nil, fmt.Errorf("attestation: replayed jti %q", c.Jti)
 		}
 	}
-	att := c.toAttestation(c.Iss)
 	return &att, nil
 }
 
 // VerifyBound additionally checks that the attestation was issued for this exact
-// operation and resource — the binding a data plane needs before enforcing.
+// operation and resource — BEFORE consuming its single-use jti, so a misrouted
+// request does not burn a valid token.
 func (v *Verifier) VerifyBound(token, operationID, resourceType, resourceID string) (*Attestation, error) {
-	att, err := v.Verify(token)
-	if err != nil {
-		return nil, err
-	}
-	if operationID != "" && att.OperationID != operationID {
-		return nil, fmt.Errorf("attestation: operation binding mismatch")
-	}
-	if att.ResourceType != resourceType || att.ResourceID != resourceID {
-		return nil, fmt.Errorf("attestation: resource binding mismatch")
-	}
-	return att, nil
+	return v.verify(token, func(att *Attestation) error {
+		if operationID != "" && att.OperationID != operationID {
+			return fmt.Errorf("attestation: operation binding mismatch")
+		}
+		if att.ResourceType != resourceType || att.ResourceID != resourceID {
+			return fmt.Errorf("attestation: resource binding mismatch")
+		}
+		return nil
+	})
 }

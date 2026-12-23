@@ -48,12 +48,17 @@ func TestPrefixPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("validates inputs", func(t *testing.T) {
+	t.Run("validates inputs and blocks prefix wildcards or traversal", func(t *testing.T) {
 		if _, err := PrefixPolicy("", "p", ReadActions); err == nil {
 			t.Fatal("expected error for empty bucket")
 		}
 		if _, err := PrefixPolicy("b", "p", nil); err == nil {
 			t.Fatal("expected error for empty actions")
+		}
+		for _, bad := range []string{"", "/", "///", "*", "tenant/*", "tenant/?", "tenant/${aws:username}", `tenant\x`, "../other", "a/../b", "a/./b"} {
+			if _, err := PrefixPolicy("b", bad, ReadActions); err == nil {
+				t.Errorf("expected PrefixPolicy to reject unsafe prefix %q", bad)
+			}
 		}
 	})
 }

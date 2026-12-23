@@ -172,17 +172,22 @@ func (m *Memory) Incr(ctx context.Context, key string, ttl time.Duration) (int64
 	defer m.mu.Unlock()
 
 	var n int64
-	if e, ok := m.items[key]; ok && !e.expired(now) {
-		// Counters are stored as their decimal text so the Store contract
-		// stays bytes-only and the Redis and memory encodings agree.
-		n, _ = strconv.ParseInt(string(e.val), 10, 64)
-	}
-	n++
-
 	exp := time.Time{}
 	if ttl > 0 {
 		exp = now.Add(ttl)
 	}
+	if e, ok := m.items[key]; ok && !e.expired(now) {
+		// Counters are stored as their decimal text so the Store contract
+		// stays bytes-only and the Redis and memory encodings agree. Preserve
+		// the active window's original expiry rather than pushing it forward on
+		// each increment.
+		n, _ = strconv.ParseInt(string(e.val), 10, 64)
+		if !e.exp.IsZero() {
+			exp = e.exp
+		}
+	}
+	n++
+
 	m.items[key] = entry{val: []byte(strconv.FormatInt(n, 10)), exp: exp}
 	m.sweepExpiredLocked(now)
 	return n, nil

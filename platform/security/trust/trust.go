@@ -68,15 +68,17 @@ func (s *Store) Verify(leaf *x509.Certificate, intermediates *x509.CertPool) err
 	if len(snap.anchors) == 0 {
 		return errors.New("trust: store is empty (no anchors synced yet)")
 	}
-	if _, err := leaf.Verify(x509.VerifyOptions{
+	now := time.Now()
+	chains, err := leaf.Verify(x509.VerifyOptions{
 		Roots:         snap.pool,
 		Intermediates: intermediates,
-		CurrentTime:   time.Now(),
+		CurrentTime:   now,
 		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("trust: chain verification failed: %w", err)
 	}
-	if err := checkRevocation(leaf, snap.crls); err != nil {
+	if err := checkChainRevocation(chains[0], snap.crls, now); err != nil {
 		return err
 	}
 	if s.policy != nil {
@@ -92,9 +94,12 @@ func (s *Store) Verify(leaf *x509.Certificate, intermediates *x509.CertPool) err
 // back to building a chain from the raw certificates when the stack did not.
 func (s *Store) VerifyPeer(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
 	if len(verifiedChains) > 0 {
-		leaf := verifiedChains[0][0]
 		snap := s.snap.Load()
-		if err := checkRevocation(leaf, snap.crls); err != nil {
+		if len(snap.anchors) == 0 {
+			return errors.New("trust: store is empty (no anchors synced yet)")
+		}
+		leaf := verifiedChains[0][0]
+		if err := checkChainRevocation(verifiedChains[0], snap.crls, time.Now()); err != nil {
 			return err
 		}
 		if s.policy != nil {
@@ -120,16 +125,27 @@ func (s *Store) VerifyPeer(rawCerts [][]byte, verifiedChains [][]*x509.Certifica
 	return s.Verify(leaf, intermediates)
 }
 
-// checkRevocation rejects leaf if any CRL issued by a CA whose name matches the
-// leaf's issuer lists the leaf's serial number.
-func checkRevocation(leaf *x509.Certificate, crls []*x509.RevocationList) error {
-	for _, crl := range crls {
-		if crl.Issuer.String() != leaf.Issuer.String() {
-			continue
-		}
-		for i := range crl.RevokedCertificateEntries {
-			if crl.RevokedCertificateEntries[i].SerialNumber.Cmp(leaf.SerialNumber) == 0 {
-				return fmt.Errorf("trust: certificate %s is revoked", leaf.SerialNumber)
+// checkChainRevocation verifies every non-root certificate in chain against any
+// matching CRL in crls. A matching CRL must carry a valid signature from the
+// certificate's issuer in chain and must not be past NextUpdate.
+func checkChainRevocation(chain []*x509.Certificate, crls []*x509.RevocationList, now time.Time) error {
+	for idx := 0; idx+1 < len(chain); idx++ {
+		cert := chain[idx]
+		issuer := chain[idx+1]
+		for _, crl := range crls {
+			if crl.Issuer.String() != issuer.Subject.String() {
+				continue
+			}
+			if err := crl.CheckSignatureFrom(issuer); err != nil {
+				return fmt.Errorf("trust: invalid CRL signature from %s: %w", issuer.Subject.CommonName, err)
+			}
+			if !crl.NextUpdate.IsZero() && now.After(crl.NextUpdate) {
+				return fmt.Errorf("trust: CRL from %s expired at %s", issuer.Subject.CommonName, crl.NextUpdate.UTC().Format(time.RFC3339))
+			}
+			for i := range crl.RevokedCertificateEntries {
+				if crl.RevokedCertificateEntries[i].SerialNumber.Cmp(cert.SerialNumber) == 0 {
+					return fmt.Errorf("trust: certificate %s is revoked", cert.SerialNumber)
+				}
 			}
 		}
 	}
