@@ -38,6 +38,34 @@ consolidates all shared gRPC contracts into `apis/`.
 
 ### Fixed
 
+- **Security, runtime, SQL, HTTP, and API-seal hardening:**
+  - `platform/errors.Wrap` now returns the `error` interface directly instead of `*Error`, preventing typed-nil
+    panics when `Wrap(nil, ...)` is assigned to `error`.
+  - `platform/security/jwt.Config` (aliased as `platform/http/middleware.JWTConfig`) replaces the unimportable
+    `internal/auth/jwt.Config` field type on `middleware.AuthConfig.JWT`, and fails closed on
+    `skip_expiry_check=true` (and standalone `BearerJWT` with `enabled=false`) outside an explicit local/dev
+    `DX_ENV` allowlist (`""`, `"dev"`, `"development"`, `"local"`, `"test"`).
+  - `platform/profile/dxappid` now returns `*identity.Subject` from `VerifyAppId` and `ResolveDelegator`,
+    bounds its in-memory token cache, and removes all cross-module `dx-common-go/internal/*` imports.
+  - `platform/authz/authzgrpc` now exposes `Evaluator`, `Register`, and `NewClient` over
+    `decision.EvaluationRequest` / `EvaluationResponse` instead of leaking `internal/grpc/authzpb` types.
+  - `platform/http` & `platform/http/openapi`: enforce `MaxBodyBytes` ahead of `OpenAPI.Validator`, decompress
+    `gzip` responses in `ValidateResponses`, render middleware 401/403 responses in `profile.Plain()` as RFC 9457
+    `application/problem+json`, wire `OptionalAuthenticate` for `httpx.Optional()` routes, clear socket write
+    deadlines on `httpx.Streaming()` routes, propagate `RouterSpec.URNs` to handlers, pass `*http.Request` into
+    `Response.Write` (fixing `httpx.Redirect`), keep panics inside correlation/logging/metrics middleware, and
+    support pointer query scalars plus integer overflow checks in `bind`.
+  - `platform/database/sql` & `platform/events`: prevent `DoRetry` from re-running an already-committed
+    transaction on `AfterCommit` errors, run all post-commit hooks on `context.WithoutCancel`, record real query
+    SQL in slow-query logs, quote `"schema.table"` identifiers, use `IS NULL` for `nil` soft-delete active
+    markers, preserve 64-bit integer precision in `DecodeKeysetCursor`, and order outbox drains by
+    `attempts, created_at`.
+  - `drivers/s3`, `drivers/redis`, `platform/cache`, `platform/email`, `platform/security/{envelope,trust}`,
+    `platform/authz/attestation`, `platform/grpc/server`, and `platform/observability/log`: reject wildcard or
+    traversal prefixes in `sts.PrefixPolicy`, allow ambient AWS credential chains when static keys are omitted,
+    escape Redis globs in `DeletePrefix`, verify `SID`/`RID` and zero derived secrets in `envelope.Open`, verify
+    CRL signatures/expiry and intermediate revocation in `trust.Store`, add stream gRPC interceptors, and expand
+    structured log redaction to URL credentials, `Basic`, standard-base64 `Bearer`, and header maps.
 - **`platform/audit`:** `callerFrom` now reads `Delegation.Delegator` and `Delegation.Delegatee` from
   `identity.Subject` directly (distinguishing delegation tokens without a resolved `did` from resolved
   delegations when legacy `auth.DxUser` is absent).

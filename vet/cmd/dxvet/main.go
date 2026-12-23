@@ -2,11 +2,10 @@
 // lint configuration cannot express, because they need types or the shape of
 // the code rather than an import path or an identifier.
 //
-// A service adds it as a Go tool, so the analyzers always match the SDK
-// version the service builds against:
+// A service runs it via the dx CLI, which builds dxvet out-of-band so
+// golang.org/x/tools never enters the service's own go.mod graph:
 //
-//	go get -tool github.com/datakaveri/dx-common-go/cmd/dxvet
-//	go tool dxvet ./...
+//	go run github.com/datakaveri/dx-common-go/cmd/dx vet ./...
 //
 // It also works as a vet tool (go vet -vettool=$(command -v dxvet) ./...).
 //
