@@ -8,21 +8,23 @@ import (
 	"sync"
 	"time"
 
-	"github.com/datakaveri/dx-common-go/internal/auth"
 	"github.com/datakaveri/dx-common-go/apis/appidpb"
-	grpcclient "github.com/datakaveri/dx-common-go/internal/grpc/client"
-	"google.golang.org/grpc"
+	grpcclient "github.com/datakaveri/dx-common-go/platform/grpc/client"
+	"github.com/datakaveri/dx-common-go/platform/security/identity"
 	"google.golang.org/grpc/metadata"
 )
 
 // workloadMD is workload.HdrWorkload as gRPC metadata (lowercase).
-const workloadMD = "x-dx-workload"
+const (
+	workloadMD     = "x-dx-workload"
+	verifyCacheMax = 10000
+)
 
 // Client wraps the controlplane AppIdVerificationService. Safe for concurrent
 // use; create one per service and share it.
 type Client struct {
 	cfg    Config
-	conn   *grpc.ClientConn
+	conn   *grpcclient.Conn
 	stub   appidpb.AppIdVerificationServiceClient
 	tokens *tokenSource
 
@@ -30,7 +32,7 @@ type Client struct {
 	// (cfg.WorkloadDestination set); nil uses the Keycloak bearer.
 	workload WorkloadTokens
 
-	mu    sync.RWMutex
+	mu    sync.Mutex
 	cache map[string]verifyEntry         // key: sha256(appID:secret)
 	byApp map[string]map[string]struct{} // appID → its cache keys, for Invalidate
 
@@ -45,7 +47,8 @@ type WorkloadTokens interface {
 }
 
 type verifyEntry struct {
-	user      auth.DxUser
+	appID     string
+	subject   identity.Subject
 	expiresAt time.Time
 }
 
@@ -56,22 +59,18 @@ func NewClient(cfg Config) (*Client, error) {
 		return nil, err
 	}
 
-	// Dial via the shared helper: default-on resilience (retry transient codes),
-	// OTel tracing, and keepalive. The channel stays plaintext by design — TLS
-	// is terminated by the service mesh.
 	conn, err := grpcclient.Dial(grpcclient.Config{Target: cfg.Address})
 	if err != nil {
 		return nil, fmt.Errorf("appid.NewClient: %w", err)
 	}
 
 	return &Client{
-		cfg:    cfg,
-		conn:   conn,
-		stub:   appidpb.NewAppIdVerificationServiceClient(conn),
-		tokens: newTokenSource(cfg),
-		cache:  make(map[string]verifyEntry),
-		byApp:  make(map[string]map[string]struct{}),
-
+		cfg:         cfg,
+		conn:        conn,
+		stub:        appidpb.NewAppIdVerificationServiceClient(conn),
+		tokens:      newTokenSource(cfg),
+		cache:       make(map[string]verifyEntry),
+		byApp:       make(map[string]map[string]struct{}),
 		delegations: &delegationCache{now: time.Now},
 	}, nil
 }
@@ -120,20 +119,24 @@ func (c *Client) authCtx(ctx context.Context) (context.Context, context.CancelFu
 }
 
 // VerifyAppId authenticates a machine client by appID + secret and returns the
-// resolved identity. Successful results are cached for VerifyCacheTTL.
-func (c *Client) VerifyAppId(ctx context.Context, appID, appSecret string) (auth.DxUser, error) {
+// resolved platform identity.Subject. Successful results are cached for
+// VerifyCacheTTL with bounded cache eviction.
+func (c *Client) VerifyAppId(ctx context.Context, appID, appSecret string) (identity.Subject, error) {
 	key := cacheKey(appID, appSecret)
 
-	c.mu.RLock()
-	if e, ok := c.cache[key]; ok && time.Now().Before(e.expiresAt) {
-		c.mu.RUnlock()
-		return e.user, nil
+	c.mu.Lock()
+	if e, ok := c.cache[key]; ok {
+		if time.Now().Before(e.expiresAt) {
+			c.mu.Unlock()
+			return e.subject, nil
+		}
+		c.removeKeyLocked(key, e.appID)
 	}
-	c.mu.RUnlock()
+	c.mu.Unlock()
 
 	rpcCtx, cancel, err := c.authCtx(ctx)
 	if err != nil {
-		return auth.DxUser{}, fmt.Errorf("appid.VerifyAppId: service token: %w", err)
+		return identity.Subject{}, fmt.Errorf("appid.VerifyAppId: service token: %w", err)
 	}
 	defer cancel()
 
@@ -142,23 +145,29 @@ func (c *Client) VerifyAppId(ctx context.Context, appID, appSecret string) (auth
 		AppSecret: appSecret,
 	})
 	if err != nil {
-		return auth.DxUser{}, fmt.Errorf("appid.VerifyAppId: rpc: %w", err)
+		return identity.Subject{}, fmt.Errorf("appid.VerifyAppId: rpc: %w", err)
 	}
 	if !resp.GetSuccess() {
-		return auth.DxUser{}, &VerificationError{Code: resp.GetErrorCode()}
+		return identity.Subject{}, &VerificationError{Code: resp.GetErrorCode()}
 	}
 
 	p := resp.GetPrincipal()
-	scopes := make([]auth.DelegationScopeEntry, 0, len(p.GetScopes()))
-	for _, s := range p.GetScopes() {
-		scopes = append(scopes, auth.DelegationScopeEntry{Scope: s})
+	var scopes []identity.Scope
+	if len(p.GetScopes()) > 0 {
+		scopes = make([]identity.Scope, 0, len(p.GetScopes()))
+		for _, s := range p.GetScopes() {
+			scopes = append(scopes, identity.Scope{Name: s})
+		}
 	}
-	user := auth.DxUser{
-		ID:             p.GetUserId(),
-		AppID:          appID,
-		Roles:          p.GetRoles(),
-		OrganisationID: p.GetOrganisationId(),
-		Scopes:         scopes,
+	sub := identity.Subject{
+		ID:    p.GetUserId(),
+		Org:   p.GetOrganisationId(),
+		Roles: p.GetRoles(),
+		Delegation: &identity.Delegation{
+			Actor:  appID,
+			Kind:   identity.KindApp,
+			Scopes: scopes,
+		},
 	}
 
 	ttl := c.cfg.verifyCacheTTL()
@@ -168,8 +177,12 @@ func (c *Client) VerifyAppId(ctx context.Context, appID, appSecret string) (auth
 		}
 	}
 	if ttl > 0 {
+		now := time.Now()
 		c.mu.Lock()
-		c.cache[key] = verifyEntry{user: user, expiresAt: time.Now().Add(ttl)}
+		if len(c.cache) >= verifyCacheMax {
+			c.evictLocked(now)
+		}
+		c.cache[key] = verifyEntry{appID: appID, subject: sub, expiresAt: now.Add(ttl)}
 		if c.byApp[appID] == nil {
 			c.byApp[appID] = make(map[string]struct{})
 		}
@@ -177,7 +190,34 @@ func (c *Client) VerifyAppId(ctx context.Context, appID, appSecret string) (auth
 		c.mu.Unlock()
 	}
 
-	return user, nil
+	return sub, nil
+}
+
+func (c *Client) removeKeyLocked(key, appID string) {
+	delete(c.cache, key)
+	if keys := c.byApp[appID]; keys != nil {
+		delete(keys, key)
+		if len(keys) == 0 {
+			delete(c.byApp, appID)
+		}
+	}
+}
+
+func (c *Client) evictLocked(now time.Time) {
+	var oldestKey, oldestApp string
+	var oldestExp time.Time
+	for k, e := range c.cache {
+		if !now.Before(e.expiresAt) {
+			c.removeKeyLocked(k, e.appID)
+			continue
+		}
+		if oldestKey == "" || e.expiresAt.Before(oldestExp) {
+			oldestKey, oldestApp, oldestExp = k, e.appID, e.expiresAt
+		}
+	}
+	if len(c.cache) >= verifyCacheMax && oldestKey != "" {
+		c.removeKeyLocked(oldestKey, oldestApp)
+	}
 }
 
 // CheckItemAccess verifies userID's access to entityID, optionally through a

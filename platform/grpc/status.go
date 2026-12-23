@@ -11,6 +11,7 @@ package grpc
 
 import (
 	stderrors "errors"
+	"net/http"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -51,14 +52,32 @@ var fromGRPC = map[codes.Code]errors.Code{
 	codes.DeadlineExceeded:   errors.CodeServiceUnavailable,
 }
 
-// CodeOf returns the gRPC status code for err. An error carrying no platform
-// classification maps to Internal — an unclassified failure is one nobody
-// decided how to present, and Internal is the honest answer for that.
+// CodeOf returns the gRPC status code for err. Custom codes registered with
+// errors.Define fall back to their HTTP status mapping; an error carrying no
+// platform classification maps to Internal.
 func CodeOf(err error) codes.Code {
 	var e *errors.Error
 	if stderrors.As(err, &e) {
 		if c, ok := code[e.Code()]; ok {
 			return c
+		}
+		switch e.HTTPStatus() {
+		case http.StatusBadRequest, http.StatusUnprocessableEntity:
+			return codes.InvalidArgument
+		case http.StatusUnauthorized:
+			return codes.Unauthenticated
+		case http.StatusForbidden:
+			return codes.PermissionDenied
+		case http.StatusNotFound:
+			return codes.NotFound
+		case http.StatusConflict:
+			return codes.AlreadyExists
+		case http.StatusTooManyRequests:
+			return codes.ResourceExhausted
+		case http.StatusMethodNotAllowed, http.StatusNotImplemented:
+			return codes.Unimplemented
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return codes.Unavailable
 		}
 	}
 	return codes.Internal
@@ -99,7 +118,7 @@ func FromStatus(err error) error {
 	}
 	c, ok := fromGRPC[st.Code()]
 	if !ok {
-		c = errors.CodeInternal
+		return errors.Wrap(err, errors.CodeInternal, "internal error")
 	}
 	return errors.Wrap(err, c, st.Message())
 }

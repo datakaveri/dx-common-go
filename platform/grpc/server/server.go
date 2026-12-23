@@ -53,7 +53,10 @@ type Config struct {
 
 const (
 	defaultMaxRecvMsgSize  = 4 << 20
-	defaultShutdownTimeout = 20 * time.Second
+	// Matches platform/bootstrap's default 50% drain window (10s of the 20s
+	// shutdown budget) so graceful stop completes inside the drain phase before
+	// workers and database pools close.
+	defaultShutdownTimeout = 10 * time.Second
 )
 
 // Registrar registers a service implementation. Services pass one of these
@@ -123,10 +126,17 @@ func New(cfg Config, opts Options, register ...Registrar) (*Server, error) {
 		correlationInterceptor(),
 		loggingInterceptor(log),
 	}
+	streamChain := []grpc.StreamServerInterceptor{
+		recoveryStreamInterceptor(log),
+		correlationStreamInterceptor(),
+		loggingStreamInterceptor(log),
+	}
 	if opts.Workload != nil {
 		chain = append(chain, workloadInterceptor(opts.Workload, log))
+		streamChain = append(streamChain, workloadStreamInterceptor(opts.Workload, log))
 	}
 	chain = append(chain, subjectInterceptor())
+	streamChain = append(streamChain, subjectStreamInterceptor())
 	chain = append(chain, opts.Interceptors...)
 
 	srv := grpc.NewServer(
@@ -137,6 +147,7 @@ func New(cfg Config, opts Options, register ...Registrar) (*Server, error) {
 		// order above is untouched. No-op until observability.Init runs.
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.ChainUnaryInterceptor(chain...),
+		grpc.ChainStreamInterceptor(streamChain...),
 		grpc.KeepaliveParams(keepalive.ServerParameters{
 			MaxConnectionIdle: 5 * time.Minute,
 			Time:              2 * time.Minute,
@@ -205,6 +216,8 @@ func (s *Server) ServeListener(ctx context.Context, lis net.Listener) error {
 		s.log.WarnContext(ctx, "grpc graceful stop timed out; forcing", slog.Duration("timeout", s.shutdown))
 		s.grpc.Stop()
 	}
-	<-errc
+	if err := <-errc; err != nil {
+		return fmt.Errorf("grpc server: %w", err)
+	}
 	return nil
 }

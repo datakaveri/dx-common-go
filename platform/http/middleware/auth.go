@@ -12,6 +12,7 @@ import (
 	dxheaders "github.com/datakaveri/dx-common-go/internal/transport/headers"
 
 	"github.com/datakaveri/dx-common-go/platform/security/identity"
+	pjwt "github.com/datakaveri/dx-common-go/platform/security/jwt"
 	"github.com/datakaveri/dx-common-go/platform/security/workload"
 )
 
@@ -39,6 +40,9 @@ const (
 	Optional
 )
 
+// JWTConfig configures direct Bearer JWT verification on AuthConfig.
+type JWTConfig = pjwt.Config
+
 type AuthConfig struct {
 	// Mode controls whether an ABSENT credential is tolerated. It never
 	// tolerates an invalid one.
@@ -54,7 +58,7 @@ type AuthConfig struct {
 	TrustSubjectHeaders bool
 	// JWT enables a direct Bearer path alongside the subject headers, for an operator calling
 	// a service without going through the gateway.
-	JWT dxjwt.Config
+	JWT JWTConfig
 
 	// Workload authenticates the CALLING SERVICE, which is a different question
 	// from the one above: the subject headers and JWT establish *which user* a request
@@ -174,9 +178,13 @@ func hasCredential(r *http.Request, subjectHeadersTrusted bool) bool {
 	return r.Header.Get("Authorization") != ""
 }
 
-// SubjectFrom converts whatever identity the legacy resolver left on the
-// request into a platform Subject.
+// SubjectFrom returns the platform Subject on r, preferring identity.From when
+// a platform middleware (such as dxappid) already published one and falling
+// back to converting the legacy resolver's user.
 func SubjectFrom(r *http.Request) (identity.Subject, bool) {
+	if sub, ok := identity.From(r.Context()); ok && sub.ID != "" {
+		return sub, true
+	}
 	u, ok := authFromCtx(r)
 	if !ok {
 		return identity.Subject{}, false

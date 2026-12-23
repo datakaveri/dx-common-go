@@ -72,8 +72,12 @@ linters:
           files:
             - "**/platform/**"
           deny:
-            - pkg: github.com/redis/go-redis/v9
+            - pkg: github.com/redis/go-redis
               desc: "the cache is reached through platform/cache.Scope; only drivers/redis may import the driver."
+            - pkg: github.com/aws/aws-sdk-go-v2
+              desc: "object storage is reached through platform/storage.Store; only drivers/s3 may import AWS SDK v2."
+            - pkg: github.com/elastic/go-elasticsearch
+              desc: "search is reached through platform/search.Engine; only drivers/elastic may import go-elasticsearch."
 
         # pgx is contained, not hidden: platform/database/sql implements over
         # it, and platform/database/sql/pgx is the deliberate, greppable escape
@@ -90,17 +94,6 @@ linters:
           deny:
             - pkg: github.com/jackc/pgx
               desc: "use platform/database/sql (DB, Tx, Repo[T]); for driver-specific work import platform/database/sql/pgx explicitly. See PLATFORM-ARCHITECTURE.md §7.1."
-
-        # Redis is fully hidden — platform/cache is the only surface. A driver
-        # sentinel (redis.Nil) leaking into cache.GetJSON's contract is the
-        # clearest example in this repo of a leak becoming an API.
-        platform-redis-only-in-cache:
-          files:
-            - "**/platform/**"
-            - "!**/platform/cache/**"
-          deny:
-            - pkg: github.com/redis/go-redis
-              desc: "use platform/cache (Cache, NS, Mutex, Limiter); Redis is an implementation detail. See PLATFORM-ARCHITECTURE.md §5.2."
 
         # ── Logging (ADR-0001) ────────────────────────────────────────────
         # The SDK logs exclusively through log/slog via platform/observability/log.
@@ -130,10 +123,11 @@ linters:
         # the cycles that put *gin.Context into the error package.
         platform-l0-kernel-is-leaf:
           files:
+            - "**/platform/config/**"
             - "**/platform/errors/**"
             - "**/platform/paging/**"
-            - "**/platform/validation/**"
             - "**/platform/security/identity/**"
+            - "**/platform/security/jwt/**"
             # Implementation only. External test packages (package foo_test)
             # legitimately import the package under test.
             - "!$test"

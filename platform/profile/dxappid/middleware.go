@@ -6,13 +6,15 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/datakaveri/dx-common-go/internal/auth"
-	dxerrors "github.com/datakaveri/dx-common-go/internal/errors"
+	perrors "github.com/datakaveri/dx-common-go/platform/errors"
+	httpx "github.com/datakaveri/dx-common-go/platform/http"
+	"github.com/datakaveri/dx-common-go/platform/security/identity"
 )
 
 // Middleware returns middleware that authenticates machine clients sending
 // `Authorization: Basic base64(appId:appSecret)` via the controlplane's
-// VerifyAppId gRPC. Requests without a Basic header fall through to next
+// VerifyAppId gRPC and publishes the resolved identity.Subject onto the
+// request context. Requests without a Basic header fall through to next
 // untouched (typically the JWT middleware), so the two schemes compose.
 func Middleware(client *Client) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -23,18 +25,18 @@ func Middleware(client *Client) func(http.Handler) http.Handler {
 				return
 			}
 
-			user, err := client.VerifyAppId(r.Context(), appID, secret)
+			sub, err := client.VerifyAppId(r.Context(), appID, secret)
 			if err != nil {
 				var verr *VerificationError
 				if errors.As(err, &verr) {
-					dxerrors.WriteError(w, dxerrors.NewUnauthorized("app credentials rejected: "+verr.Code))
+					httpx.RespondProblem(w, httpx.ToProblem(perrors.Unauthorized("app credentials rejected: "+verr.Code), nil))
 					return
 				}
-				dxerrors.WriteError(w, dxerrors.NewInternal("app credential verification unavailable"))
+				httpx.RespondProblem(w, httpx.ToProblem(perrors.Internal("app credential verification unavailable"), nil))
 				return
 			}
 
-			next.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), user)))
+			next.ServeHTTP(w, r.WithContext(identity.With(r.Context(), sub)))
 		})
 	}
 }

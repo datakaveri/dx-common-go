@@ -1,115 +1,115 @@
 # dx-common-go
 
-The SDK every DX Go service is built on. It owns the cross-cutting concerns (service start-up and shutdown,
-configuration, logging, HTTP and gRPC edges, the database, events, caching, identity, authorization), so that a
-service is only its own domain code.
+`dx-common-go` is a general-purpose Go backend Software Development Kit (SDK) with a built-in DX platform profile. It
+owns cross-cutting service concerns — start-up and graceful shutdown, typed configuration, structured logging, HTTP and
+gRPC edges, PostgreSQL data access, event publishing and consumption, caching, object storage, search, identity, and
+authorization — so each service repository contains only its domain logic.
 
-**Module:** `github.com/datakaveri/dx-common-go` · **Go:** the version in `go.mod` (1.26) ·
-**Full documentation:** the dx-common-go-docs site (start with *Design → Principles*).
+**Core module:** `github.com/datakaveri/dx-common-go` · **Go:** `1.26` (`go.mod`) · **Docs:** `dx-common-go-docs` (*Next-gen SDK*)
 
-## One way to do each thing
+## Architecture and module layout
 
-A service imports the standard library and dx-common-go's `platform/` packages. It never imports the libraries the
-SDK is built on (zap, chi, gin, pgx, amqp091, go-redis, viper): those are the SDK's to choose and to replace, the
-way an application calls `write()` and never learns which filesystem is underneath.
+Application code imports the Go standard library, `dx-common-go/platform/...` ports, and only the opt-in `drivers/*`
+modules it links into its profile. Third-party client libraries (`chi`, `pgx`, `amqp091-go`, `go-redis`, AWS SDK v2,
+`go-elasticsearch`, `viper`, OpenTelemetry SDK) stay behind sealed SDK interfaces so drivers can evolve without
+rewriting service code.
 
 ```mermaid
 flowchart TB
-  S["service code: domain + handlers<br/>imports stdlib + dx-common-go platform/ only"]
+  S["service code: domain + handlers<br/>imports stdlib + platform/ (+ opt-in drivers/*)"]
   subgraph SDK["dx-common-go"]
-    L3["L3 bootstrap: composition root, boot order, shutdown"]
-    L2["L2 edges: http · grpc · event consumers"]
-    L1["L1 capabilities: database/sql · cache · events · authz · security · health"]
-    L0["L0 kernel: errors · paging · filter · config · identity · observability/log"]
-    D["drivers, private to the SDK: slog handlers · chi · pgx · amqp091 · go-redis · OTel SDK"]
+    L3["L3 composition: platform/bootstrap · platform/profile · drivers/*"]
+    L2["L2 edges & stack: platform/http · platform/grpc · platform/stack"]
+    L1["L1 capabilities: database/sql · cache · events · storage · search · authz · security · health"]
+    L0["L0 kernel: errors · paging · filter · config · security/identity · security/jwt"]
   end
   S --> L3 & L2 & L1 & L0
   L3 --> L2 --> L1 --> L0
-  L1 -.-> D
 ```
 
-The layering is enforced by `depguard` in [`.golangci.yml`](.golangci.yml), not by convention.
+Layering and driver containment are enforced automatically by `depguard` in [`.golangci.yml`](.golangci.yml),
+`scripts/apiguard.sh`, and `dx vet`.
 
-## Start here
+| Go module | Purpose |
+|---|---|
+| `github.com/datakaveri/dx-common-go` | Core SDK (`platform/...`, `cmd/dx`): PostgreSQL (`pgx` + `golang-migrate`), HTTP, gRPC, OIDC/JWT, in-memory drivers, zero cloud/broker SDKs |
+| `github.com/datakaveri/dx-common-go/drivers/amqp` | RabbitMQ `events.Bus` (`amqp.RabbitMQ`), service-owned queue consumer (`amqp/queue`), and `platform/audit` AMQP opener |
+| `github.com/datakaveri/dx-common-go/drivers/redis` | Redis `cache.Store` (`redis.Redis`) |
+| `github.com/datakaveri/dx-common-go/drivers/s3` | S3 and MinIO `storage.Store` (`s3.S3`, `s3.MinIO`) plus `s3/sts` prefix-scoped STS policies |
+| `github.com/datakaveri/dx-common-go/drivers/elastic` | Elasticsearch `search.Engine` (`elastic.Elasticsearch`) and `elastic/{client,indexing,mapping,query,repository}` |
+| `github.com/datakaveri/dx-common-go/apis` | Shared gRPC protobuf contracts (`apis/acl/v1`, `apis/catalogue/v1`, `apis/user/v1`, `apis/{appidpb,cataloguepb,creditspb,userpb}`) |
+| `github.com/datakaveri/dx-common-go/platform/profile/dxappid` | DX `appId` token verification and delegation middleware |
+| `github.com/datakaveri/dx-common-go/dxtest` | Testcontainers (`dxtest/containers`), fake Keycloak (`dxtest/keycloak`), and shared SQL fixtures (`dxtest/fixtures`) |
+| `github.com/datakaveri/dx-common-go/vet` | `dxvet` static analyzers (`sqlpaging`, `ownserver`) and `apiguard` |
 
-[`examples/minimal-service`](examples/minimal-service/main.go) is the template: one table, one endpoint, one
-worker, wired the canonical way. Copy it and rename it.
+## Quick start
+
+Pick [`profile.Plain()`](examples/quickstart/main.go) for a standard JSON + RFC 9457 Problem Details service, or
+`profile.DX()` for a DX platform service (`{type, title, result}` envelope, `urn:dx` errors, gateway subject headers +
+workload identity + Keycloak JWT):
 
 ```go
 bootstrap.Run(bootstrap.Spec[Config]{
-    Name:   "dx-thing-go",
-    Config: dxconfig.Options{},
-    Deps: func(cfg *Config) bootstrap.Deps {
-        return bootstrap.Deps{Postgres: bootstrap.Required(cfg.Postgres)}
+    Name:    "notes-api",
+    Profile: profile.Plain(), // or profile.DX().With(amqp.RabbitMQ, redis.Redis)
+    Deps: func(*Config) bootstrap.Deps {
+        return bootstrap.Deps{
+            Migrations: bootstrap.Migrations(migrations, "migrations", "schema_migrations_notes"),
+        }
     },
-    Wire: func(ctx context.Context, app *bootstrap.App[Config]) (http.Handler, error) {
-        svc := newService(app.DB, app.Logger) // app.Logger is a *slog.Logger
-        return httpx.NewRouter(httpx.RouterSpec{Base: "/", URNs: urns, Health: app.Health}, routes(svc)), nil
+    Wire: func(_ context.Context, app *bootstrap.App[Config]) (http.Handler, error) {
+        repo := dxsql.NewRepo[note](app.Database(), dxsql.WithTable[note]("notes"))
+        svc := newService(repo, app.Logger)
+        return httpx.NewRouter(httpx.RouterSpec{Base: "/api", App: app}, routes(svc)), nil
     },
 })
 ```
 
-## Packages
+See [`examples/quickstart`](examples/quickstart/main.go), [`examples/minimal-service`](examples/minimal-service/main.go),
+and [`examples/stack-tour`](examples/stack-tour/main.go).
 
-| Package | What it is |
+## Core packages
+
+| Package | What it provides |
 |---|---|
-| `platform/bootstrap` | The composition root. Builds every dependency from config, in a fixed order, and shuts down in reverse. |
-| `platform/config` | Typed configuration from file, environment and defaults; `config.Base` holds the platform's keys. |
-| `platform/observability/log` | Logging: `log/slog` in front, the SDK's pipeline behind. `dxlog.Err`, `dxlog.With`, `logtest`. |
-| `platform/observability/health` | Liveness and readiness probes. |
-| `platform/http` | The HTTP edge: typed handlers `func(ctx, Req) (Res, error)`, the router, the response envelope, errors. |
-| `platform/http/middleware` | Authentication (gateway subject headers, workload identity, JWT). |
-| `platform/grpc`, `platform/grpc/server` | The internal gRPC edge, with the same identity checks as HTTP. |
-| `platform/database/sql` | Postgres: `DB`, `Tx` manager, `Repo[T]`, typed queries. `…/sql/pgx` is the named escape hatch. |
-| `platform/events`, `…/events/amqp` | Events: `Bus`, transactional outbox, at-least-once consumers, dead-letter replay. |
-| `platform/cache`, `…/cache/redis` | Caching behind `cache.Scope`. |
-| `platform/errors` | The error taxonomy every edge maps to a status. |
-| `platform/paging`, `platform/filter` | One pagination model; one storage-neutral filter contract. |
-| `platform/security/identity`, `…/workload` | Who the user is; which service is calling. |
-| `platform/authz/...` | AuthZEN client and the shared authorization contracts. |
-| `platform/executor`, `platform/lease`, `platform/idempotency`, `platform/ratelimit` | Owned goroutines, single-owner work, at-most-once actions, rate-limit policy. |
-
-Everything outside `platform/` (`auth`, `database/postgres`, `messaging`, `middleware`, `httpserver`, `logging`, …)
-is the previous generation. It still builds, for services not yet migrated, and is removed in roadmap Phase 6. New
-code does not import it. [`FRAMEWORK.md`](FRAMEWORK.md) and [`docs/DATA_ACCESS.md`](docs/DATA_ACCESS.md) describe
-that generation.
+| `platform/bootstrap` | Composition root: config load, logger, OpenTelemetry, migrations, stack start-up, HTTP/gRPC serving, and ordered LIFO shutdown |
+| `platform/profile`, `platform/stack` | `profile.Plain()`, `profile.DX()`, custom profiles, `stack:` YAML resolution, and `DX_BOOT_MODE=config-check` |
+| `platform/config` | Typed configuration from defaults, YAML, and unprefixed environment variables; `config.Base` holds shared platform keys |
+| `platform/observability/log` | Structured `log/slog` pipeline with correlation (`request_id`, `user_id`, `trace_id`), secret redaction, sampling, and `logtest` |
+| `platform/observability/health`, `…/metrics` | Liveness/readiness probes and Prometheus metrics registry |
+| `platform/http`, `…/style`, `…/openapi`, `…/middleware` | Typed handlers `func(ctx, Req) (Res, error)`, Plain/DX/Envelope response styles, OpenAPI 3 validation, and auth middleware |
+| `platform/grpc`, `…/server`, `…/client` | Unary and streaming gRPC server/client interceptors with workload and subject identity propagation |
+| `platform/database/sql`, `…/migrate` | PostgreSQL `DB`, ambient `Tx` `Manager` (`Do`, `DoRetry`, `AfterCommit`), `Repo[T]`, keyset/offset paging (`…/sql/pgx` escape hatch) |
+| `platform/events`, `platform/audit`, `platform/email` | Event `Bus`, `Topic[T]`, transactional `Outbox`, audit publishing, and templated SMTP email |
+| `platform/cache`, `platform/storage`, `platform/search` | Storage-neutral ports with built-in in-memory drivers for tests and local runs |
+| `platform/errors`, `platform/paging`, `platform/filter` | Unified error taxonomy (with `errors.Define` custom codes), pagination, and filter AST |
+| `platform/security/{identity,jwt,workload,mtls,trust,envelope}` | Subject and workload identity, JWT config, dynamic mTLS + CRL trust store, and X25519 + AES-256-GCM hybrid envelopes |
+| `platform/authz/...` | AuthZEN PEP client, gRPC PDP/PEP adapter (`authzgrpc`), single-use JWS attestations, and manifest drift checks |
+| `platform/executor`, `platform/lease`, `platform/idempotency`, `platform/ratelimit`, `platform/schedule` | Bounded worker pools, PostgreSQL distributed leases and idempotency store, rate limiting, and cron/interval scheduling |
 
 ## Logging
 
-Services log with `log/slog`; see [`LOGGING.md`](LOGGING.md) for the rules and `platform/observability/log` for the
-pipeline. In short:
+Services log exclusively through `log/slog` (`app.Logger`); see [`LOGGING.md`](LOGGING.md):
 
 ```go
 s.log.InfoContext(ctx, "order created", slog.String("order_id", id))
 s.log.WarnContext(ctx, "mail not sent", dxlog.Err(err))
 ```
 
-`request_id`, `user_id`, `trace_id` and `span_id` come from the context; secrets are dropped or masked whatever a
-call site logs. The zap-based `logging` package is a deprecated bridge, so services that still pass a `*zap.Logger`
-keep compiling until they migrate.
-
-## Developing
+## Developing and verifying
 
 ```bash
-go build ./... && go vet ./... && go test -race ./...
-golangci-lint run ./...           # v2.15+; enforces layering and the logging rules
-scripts/fleet-check.sh --test     # every service in the workspace, against this tree
-scripts/fleet-check.sh --lint     # report: each service's distance to the enforcement kit
-scripts/apidiff.sh                # public API changes since the merge base with origin/dev-next
-(cd vet && go test -race ./...)   # dxvet and its analyzers (a separate module)
+GOWORK=off go build ./... && GOWORK=off go vet ./... && GOWORK=off go test -race ./...
+GOWORK=off golangci-lint run ./...          # v2.15+; enforces layering and slog rules
+GOWORK=off bash scripts/apiguard.sh         # verifies zero unapproved third-party or internal types in exported APIs
+(cd vet && GOWORK=off go test -race ./...)  # dxvet and apiguard unit tests
 ```
-
-A change here compiles into every service at once, so `fleet-check.sh` is the pre-merge gate. Releases are semver
-tags; changes are listed in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Enforcement kit (for services)
 
 ```bash
-go run github.com/datakaveri/dx-common-go/cmd/dx lint config    # write .golangci.yml from this SDK's kit
-go run github.com/datakaveri/dx-common-go/cmd/dx lint config -check
-go run github.com/datakaveri/dx-common-go/cmd/dx vet ./...      # dxvet: rules lint cannot express
+go run github.com/datakaveri/dx-common-go/cmd/dx stack                 # inspect resolved profile & drivers
+go run github.com/datakaveri/dx-common-go/cmd/dx lint config           # sync .golangci.yml preserving ratchet entries
+go run github.com/datakaveri/dx-common-go/cmd/dx lint config -check    # CI drift check
+go run github.com/datakaveri/dx-common-go/cmd/dx vet ./...             # run sqlpaging + ownserver analyzers
 ```
-
-The kit is one golangci-lint configuration for every service, versioned with the SDK; a service edits only its
-ratchet block (the files that still break a rule, each with its reason). Exceptions to `dxvet` are
-`//dxvet:allow <analyzer> <reason>` lines.

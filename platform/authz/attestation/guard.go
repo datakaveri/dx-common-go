@@ -1,16 +1,23 @@
 package attestation
 
 import (
+	"fmt"
 	"sync"
 	"time"
+)
+
+const (
+	memoryGuardSweepInterval = 64
+	memoryGuardMaxEntries    = 65536
 )
 
 // MemoryGuard is an in-process ReplayGuard for tests and single-replica dev. A
 // data plane across replicas uses a shared store (e.g. Redis SETNX) instead.
 type MemoryGuard struct {
-	mu   sync.Mutex
-	seen map[string]time.Time
-	now  func() time.Time
+	mu     sync.Mutex
+	seen   map[string]time.Time
+	writes int
+	now    func() time.Time
 }
 
 // NewMemoryGuard builds an empty guard using the wall clock.
@@ -26,18 +33,32 @@ func NewMemoryGuardWithClock(clock func() time.Time) *MemoryGuard {
 }
 
 // Use consumes a jti, returning false if it was already used. Expired entries
-// are opportunistically pruned using the guard's clock.
+// are pruned on read hit, periodically every 64 writes, and whenever the map
+// approaches memoryGuardMaxEntries so memory stays bounded.
 func (g *MemoryGuard) Use(jti string, exp time.Time) (bool, error) {
+	if jti == "" {
+		return false, fmt.Errorf("attestation: empty jti")
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
-	for k, e := range g.seen {
-		if now.After(e) {
-			delete(g.seen, k)
+	if prevExp, ok := g.seen[jti]; ok {
+		if !now.After(prevExp) {
+			return false, nil
+		}
+		delete(g.seen, jti)
+	}
+	g.writes++
+	if g.writes >= memoryGuardSweepInterval || len(g.seen) >= memoryGuardMaxEntries {
+		g.writes = 0
+		for k, e := range g.seen {
+			if now.After(e) {
+				delete(g.seen, k)
+			}
 		}
 	}
-	if _, ok := g.seen[jti]; ok {
-		return false, nil
+	if len(g.seen) >= memoryGuardMaxEntries {
+		return false, fmt.Errorf("attestation: replay cache full")
 	}
 	g.seen[jti] = exp
 	return true, nil

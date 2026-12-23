@@ -1,9 +1,11 @@
-// Package authzgrpc converts between the canonical AuthZEN JSON model
-// (platform/authz/decision) and its gRPC mirror (grpc/authzpb), for internal
-// hot-path callers (ADR-14 / §4.6).
+// Package authzgrpc exposes the gRPC transport mirror of the canonical AuthZEN
+// evaluation model (platform/authz/decision) for internal hot-path callers
+// (ADR-14 / §4.6).
 //
-// The JSON model is authoritative; this is a faithful transport mirror. The
-// round-trip equivalence test in this package pins the two together, so a field
+// The JSON model is authoritative; this package hides the generated protobuf
+// representation behind Register and NewClient so callers speak only
+// decision.EvaluationRequest and decision.EvaluationResponse. The round-trip
+// equivalence tests pin the JSON and gRPC representations together, so a field
 // added to the JSON contract without a mirror here fails the build's tests
 // rather than silently dropping on the gRPC path.
 package authzgrpc
@@ -18,8 +20,8 @@ import (
 	"github.com/datakaveri/dx-common-go/platform/authz/decision"
 )
 
-// RequestToProto converts a canonical evaluation request to its gRPC form.
-func RequestToProto(r decision.EvaluationRequest) (*authzpb.EvaluationRequest, error) {
+// requestToProto converts a canonical evaluation request to its gRPC form.
+func requestToProto(r decision.EvaluationRequest) (*authzpb.EvaluationRequest, error) {
 	subjProps, err := structFromMap(r.Subject.Properties)
 	if err != nil {
 		return nil, err
@@ -41,8 +43,8 @@ func RequestToProto(r decision.EvaluationRequest) (*authzpb.EvaluationRequest, e
 	return out, nil
 }
 
-// RequestFromProto converts a gRPC request back to the canonical model.
-func RequestFromProto(p *authzpb.EvaluationRequest) decision.EvaluationRequest {
+// requestFromProto converts a gRPC request back to the canonical model.
+func requestFromProto(p *authzpb.EvaluationRequest) decision.EvaluationRequest {
 	if p == nil {
 		return decision.EvaluationRequest{}
 	}
@@ -135,8 +137,8 @@ func requestContextFromProto(p *authzpb.RequestContext) *decision.RequestContext
 	return out
 }
 
-// ResponseToProto converts a canonical decision response to its gRPC form.
-func ResponseToProto(r *decision.EvaluationResponse) *authzpb.EvaluationResponse {
+// responseToProto converts a canonical decision response to its gRPC form.
+func responseToProto(r *decision.EvaluationResponse) *authzpb.EvaluationResponse {
 	if r == nil {
 		return nil
 	}
@@ -163,8 +165,8 @@ func ResponseToProto(r *decision.EvaluationResponse) *authzpb.EvaluationResponse
 	return out
 }
 
-// ResponseFromProto converts a gRPC response back to the canonical model.
-func ResponseFromProto(p *authzpb.EvaluationResponse) *decision.EvaluationResponse {
+// responseFromProto converts a gRPC response back to the canonical model.
+func responseFromProto(p *authzpb.EvaluationResponse) *decision.EvaluationResponse {
 	if p == nil {
 		return nil
 	}

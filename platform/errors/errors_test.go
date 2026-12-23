@@ -65,9 +65,11 @@ func TestWrap_KeepsCauseReachableButNotRendered(t *testing.T) {
 }
 
 func TestWrap_NilIsNil(t *testing.T) {
-	// So a call site can wrap unconditionally without an if.
-	if err := errors.Wrap(nil, errors.CodeDatabase, "unused"); err != nil {
-		t.Errorf("wrapping nil must yield nil, got %v", err)
+	// So a call site can wrap unconditionally without an if — Wrap returns the
+	// error interface directly so nil is never a typed-nil *Error.
+	wrapNil := func() error { return errors.Wrap(nil, errors.CodeDatabase, "unused") }
+	if err := wrapNil(); err != nil {
+		t.Errorf("wrapping nil must yield a nil error interface, got %T %v", err, err)
 	}
 }
 

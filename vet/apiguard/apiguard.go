@@ -67,9 +67,17 @@ func Scan(pkg *types.Package, files []*ast.File, module string) []Finding {
 			continue
 		}
 		named, ok := types.Unalias(tn.Type()).(*types.Named)
-		if !ok || tn.IsAlias() {
-			// An alias to a foreign type is itself the leak.
+		if !ok {
 			s.check(name, name, tn.Type())
+			continue
+		}
+		if tn.IsAlias() && !(s.inModule(named.Obj().Pkg()) && isInternalPkg(named.Obj().Pkg())) {
+			// An alias to a third-party type is itself the leak. An exported
+			// alias to an internal package of the same module (e.g.
+			// queue.Broker = internal/rabbitmq.Broker) gives callers a public
+			// SDK name, so we inspect its underlying fields and methods below
+			// instead of rejecting the alias itself.
+			s.check(name, name, types.Unalias(tn.Type()))
 			continue
 		}
 		s.checkUnderlying(name, named.Underlying())
@@ -136,6 +144,16 @@ func (s *scanner) check(symbol, owner string, t types.Type) {
 		case *types.Alias:
 			if s.foreign(tt.Obj().Pkg()) {
 				s.add(symbol, owner, tt.Obj(), seen)
+				return
+			}
+			// An exported alias declared in a public SDK package is checked at
+			// its own declaration (just like *types.Named), so callers using
+			// that public alias name do not trigger duplicate or false-internal
+			// findings; only its type arguments belong to this signature.
+			if tt.Obj().Exported() && s.inModule(tt.Obj().Pkg()) {
+				for arg := range tt.TypeArgs().Types() {
+					walk(arg)
+				}
 				return
 			}
 			walk(types.Unalias(tt))
@@ -210,18 +228,37 @@ func (s *scanner) add(symbol, owner string, obj *types.TypeName, seen map[string
 	})
 }
 
+func isInternalPkg(p *types.Package) bool {
+	if p == nil {
+		return false
+	}
+	path := p.Path()
+	return strings.Contains(path, "/internal/") || strings.HasSuffix(path, "/internal")
+}
+
+func (s *scanner) inModule(p *types.Package) bool {
+	if p == nil {
+		return false
+	}
+	path := p.Path()
+	return path == s.module || strings.HasPrefix(path, s.module+"/")
+}
+
 // foreign reports a package outside the standard library and outside the
-// module. The standard library is recognised the way the go command does it:
+// module, or an unaliased /internal/ package (which external callers cannot
+// import). The standard library is recognised the way the go command does it:
 // its import paths have no dot in their first element.
 func (s *scanner) foreign(p *types.Package) bool {
 	if p == nil {
 		return false // universe: error, any, comparable
 	}
-	path := p.Path()
-	if path == s.module || strings.HasPrefix(path, s.module+"/") {
+	if isInternalPkg(p) {
+		return true
+	}
+	if s.inModule(p) {
 		return false
 	}
-	first, _, _ := strings.Cut(path, "/")
+	first, _, _ := strings.Cut(p.Path(), "/")
 	return strings.Contains(first, ".")
 }
 

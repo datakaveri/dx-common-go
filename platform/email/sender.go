@@ -125,6 +125,7 @@ func (s *Sender) SendAsync(ctx context.Context, m Message) {
 	m = s.stamp(ctx, m)
 	m.RecipientIDs = slices.Clone(m.RecipientIDs)
 	m.RecipientRoles = slices.Clone(m.RecipientRoles)
+	m.Attachments = slices.Clone(m.Attachments)
 	m.Variables = maps.Clone(m.Variables)
 	if m.Entity != nil {
 		entity := *m.Entity

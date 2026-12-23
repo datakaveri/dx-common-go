@@ -112,10 +112,12 @@ func (s *Store) Exists(ctx context.Context, key string) (bool, error) {
 //
 // KEYS is O(N) over the entire keyspace and blocks the single-threaded server
 // for its duration — on a shared Redis that is a platform-wide stall. SCAN is
-// incremental, and deleting in batches keeps each pipeline bounded.
+// incremental, and deleting in batches keeps each pipeline bounded. Glob
+// metacharacters in prefix are escaped so user-supplied namespace segments
+// cannot widen the pattern across sibling keys.
 func (s *Store) DeletePrefix(ctx context.Context, prefix string) error {
 	const batch = 256
-	iter := s.c.Scan(ctx, 0, prefix+"*", batch).Iterator()
+	iter := s.c.Scan(ctx, 0, escapeGlob(prefix)+"*", batch).Iterator()
 
 	keys := make([]string, 0, batch)
 	flush := func() error {
@@ -234,4 +236,26 @@ func newToken() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b), nil
+}
+
+func escapeGlob(s string) string {
+	var out []byte
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\', '*', '?', '[', ']':
+			if out == nil {
+				out = make([]byte, 0, len(s)+4)
+				out = append(out, s[:i]...)
+			}
+			out = append(out, '\\', s[i])
+		default:
+			if out != nil {
+				out = append(out, s[i])
+			}
+		}
+	}
+	if out == nil {
+		return s
+	}
+	return string(out)
 }

@@ -52,7 +52,7 @@ func Resolve(p Profile, src Source) (*Plan, error) {
 
 	// A typo in a kind name ("cahce") must not be silently ignored.
 	for _, key := range src.Keys("stack") {
-		if len(p.drivers[Kind(key)]) == 0 {
+		if len(p.drivers[Kind(key)]) == 0 && len(p.suggested[Kind(key)]) == 0 {
 			errs = append(errs, fmt.Errorf("stack.%s: profile %q has no kind %q (kinds: %s)",
 				key, p.name, key, joinKinds(p.KindsOffered())))
 		}
@@ -205,11 +205,15 @@ func (p *Plan) order() error {
 func (p *Plan) CheckConfig(src Source) error {
 	var errs []error
 	for _, c := range p.Components {
-		if c.Driver.Config == nil {
-			continue
+		if c.Driver.Config != nil {
+			if err := src.Decode(c.Driver.section(), c.Driver.Config(), c.Driver.Defaults); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", c.Name(), err))
+			}
 		}
-		if err := src.Decode(c.Driver.section(), c.Driver.Config(), c.Driver.Defaults); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", c.Name(), err))
+		if c.Driver.Check != nil {
+			if err := c.Driver.Check(src); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", c.Name(), err))
+			}
 		}
 	}
 	return errors.Join(errs...)

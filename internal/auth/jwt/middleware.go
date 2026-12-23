@@ -16,9 +16,9 @@ import (
 // injected into the context without any actual token validation.
 func Middleware(cfg Config) func(http.Handler) http.Handler {
 	if !cfg.Enabled {
-		// Refuse to run with auth disabled in production-like environments: the
-		// synthetic user below grants consumer+provider roles to every request.
-		if env := os.Getenv("DX_ENV"); strings.EqualFold(env, "production") || strings.EqualFold(env, "prod") {
+		// Refuse to run with auth disabled outside local dev/test environments:
+		// the synthetic user below grants consumer+provider roles to every request.
+		if env := os.Getenv("DX_ENV"); !isLocalDevEnv(env) {
 			panic("jwt.Middleware: jwt.enabled=false is not allowed when DX_ENV=" + env)
 		}
 		return func(next http.Handler) http.Handler {

@@ -80,6 +80,10 @@ func Middleware(cfg Config) func(http.Handler) http.Handler {
 			}
 
 			// (2) JWT fallback path.
+			// Strip any stray X-Subject-*, X-Delegation-* or X-Agent-* headers
+			// when X-Subject-Id was omitted so spoofed secondary headers never
+			// ride along on a direct Bearer JWT request.
+			dxheaders.Strip(r.Header)
 			if !allowDirect || jwtMW == nil {
 				// Either the operator disabled the direct path, or this service
 				// only accepts internal calls and the request asserted no

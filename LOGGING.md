@@ -1,9 +1,9 @@
 # Logging standard
 
 > Services log with the standard library's `log/slog`. The logger is `app.Logger` from `platform/bootstrap`; the
-> pipeline behind it (format, redaction, correlation, sampling) is `platform/observability/log`. The zap-based
-> `logging` package is deprecated and is removed in roadmap Phase 5. The full guide, with the pipeline diagram and
-> the zap → slog migration recipe, is in dx-common-go-docs: `platform/logging` and `guides/migrate-zap-to-slog`.
+> pipeline behind it (format, redaction, correlation, sampling) is `platform/observability/log`. The full guide, with
+> the pipeline diagram and the zap → slog migration recipe, is in `dx-common-go-docs`: `next/logging` and
+> `next/migrate-zap-to-slog`.
 
 Logs exist so that anyone — not only the author — can tell from them what the
 service did and why a request failed. Every line is short, says one thing, and
@@ -45,8 +45,6 @@ request line already records its status.
    logged there once, with its cause. Attach the cause instead of logging it:
 
    ```go
-   return dxerrors.WithCause(dxerrors.NewServiceUnavailable("could not grant the role; try again"), err)
-   // or, platform errors:
    return perrors.ServiceUnavailable("could not grant the role; try again").WithCause(err)
    ```
 

@@ -1,9 +1,11 @@
 package sql
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 
 	"github.com/datakaveri/dx-common-go/platform/errors"
 )
@@ -39,10 +41,39 @@ func DecodeKeysetCursor(token string) (KeysetCursor, error) {
 	if err != nil {
 		return c, errors.Validation("invalid cursor").WithCause(err)
 	}
-	if err := json.Unmarshal(b, &c); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(&c); err != nil {
 		return c, errors.Validation("invalid cursor").WithCause(err)
 	}
+	if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
+		return KeysetCursor{}, errors.Validation("invalid cursor")
+	}
+	var ok bool
+	if c.Key, ok = normalizeCursorScalar(c.Key); !ok {
+		return KeysetCursor{}, errors.Validation("invalid cursor")
+	}
+	if c.ID, ok = normalizeCursorScalar(c.ID); !ok {
+		return KeysetCursor{}, errors.Validation("invalid cursor")
+	}
 	return c, nil
+}
+
+func normalizeCursorScalar(v any) (any, bool) {
+	switch x := v.(type) {
+	case nil, string, bool:
+		return x, true
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return n, true
+		}
+		if f, err := x.Float64(); err == nil {
+			return f, true
+		}
+		return nil, false
+	default:
+		return nil, false
+	}
 }
 
 // KeysetPage is one keyset page plus the token for the next one; NextCursor is

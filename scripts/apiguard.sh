@@ -31,7 +31,7 @@ fi
 cd "$ROOT"
 GOWORK=off "$bin/apiguard" -allow api-escape-hatches.txt ./platform/...
 
-for drv in drivers/s3 drivers/elastic drivers/amqp drivers/redis; do
+for drv in drivers/s3 drivers/elastic drivers/amqp drivers/redis platform/profile/dxappid; do
     allow="$ROOT/drivers/empty-escape-hatches.txt"
     if [[ -f "$ROOT/$drv/api-escape-hatches.txt" ]]; then
         allow="$ROOT/$drv/api-escape-hatches.txt"

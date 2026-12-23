@@ -2,9 +2,9 @@
 //
 // One Dial for every outbound gRPC connection, so each one gets the same
 // things without a service wiring them: keepalive, TLS from config, OpenTelemetry
-// tracing, retry with a circuit breaker on transient codes, the request id
-// passed on (the receiving service logs it as request_id), and — when the
-// service has a workload signer — this service's own identity on every call.
+// tracing, bounded retry on transient codes, the request id passed on (the
+// receiving service logs it as request_id), and — when the service has a
+// workload signer — this service's own identity on every call.
 //
 //	conn, err := client.Dial(cfg.Credits, client.WithWorkload(signer, "dx-credits-go"))
 //	credits := creditspb.NewCreditsServiceClient(conn)
@@ -89,8 +89,8 @@ func WithWorkload(tokens TokenSource, audience string) Option {
 	return func(o *options) { o.tokens, o.audience = tokens, audience }
 }
 
-// WithoutRetry turns off retry and the circuit breaker, for a call that must
-// not be repeated (one that is not idempotent and has no request key).
+// WithoutRetry turns off automatic retries, for a call that must not be
+// repeated (one that is not idempotent and has no request key).
 func WithoutRetry() Option { return func(o *options) { o.retry = false } }
 
 // WithoutTracing turns off the tracing stats handler.

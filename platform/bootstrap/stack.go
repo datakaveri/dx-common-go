@@ -97,6 +97,11 @@ func Use[T any, C config.Configurer](a *App[C], k stack.Kind) T {
 	}
 	t, ok := v.(T)
 	if !ok {
+		if p, isP := v.(stack.AuthenticatorProvider); isP {
+			if fn, ok2 := any(p.Authenticator()).(T); ok2 {
+				return fn
+			}
+		}
 		panic(fmt.Sprintf("bootstrap: the %s driver returned a %T, which is not a %T", k, v, zero))
 	}
 	return t
@@ -131,6 +136,20 @@ func (a *App[C]) Authenticator() func(http.Handler) http.Handler {
 	default:
 		return nil
 	}
+}
+
+// OptionalAuthenticator is the identity component's optional-mode middleware
+// (serving anonymous requests while verifying credentials when present), or
+// nil when the identity driver does not expose one.
+func (a *App[C]) OptionalAuthenticator() func(http.Handler) http.Handler {
+	if a.stack == nil {
+		return nil
+	}
+	v, _ := a.stack.Value(stack.Identity)
+	if opt, ok := v.(interface{ OptionalAuthenticator() stack.Authenticator }); ok {
+		return opt.OptionalAuthenticator()
+	}
+	return nil
 }
 
 // ResponseStyle is the api component's style, or nil (the DX style) when the

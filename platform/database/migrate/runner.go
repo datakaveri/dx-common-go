@@ -19,8 +19,12 @@ import (
 // log lines; golang-migrate itself takes no context, so a cancelled ctx does
 // not stop a migration that has started.
 func Run(ctx context.Context, cfg Config, fsys fs.FS, dir string, logger *slog.Logger) error {
-	if cfg.Mode != ModeMigrate {
+	switch cfg.Mode {
+	case ModeNone:
 		return nil
+	case ModeMigrate:
+	default:
+		return fmt.Errorf("migrate: unknown schema_mode %q (want %q or %q)", cfg.Mode, ModeMigrate, ModeNone)
 	}
 	if logger == nil {
 		logger = slog.Default()

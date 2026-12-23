@@ -43,9 +43,11 @@
 //     written as its message, followed by the facts a reader filters on:
 //     dependency, target, grpc_code, timeout. Err builds that attribute.
 //   - redact: keys that only ever hold a secret (authorization, password,
-//     token, …) are dropped; a bearer credential inside any string value, error
-//     message or log message is masked. This is the GO-SERVICE-STANDARDS S13.2
-//     control, and no call site can bypass it.
+//     token, dsn, …) are dropped across top-level attributes, slog groups, and
+//     string/any maps (including http.Header); bearer, basic, and URL userinfo
+//     credentials inside strings, error messages, and log messages are masked.
+//     Avoid logging raw arbitrary structs via slog.Any when they hold secret
+//     fields (implement slog.LogValuer instead).
 //   - backend: backend.go, the single swap point. JSON for machines (the fleet
 //     shape: ts, level, caller, msg, service, version, then attributes) or
 //     text for a terminal.

@@ -67,11 +67,13 @@ func Seal(plaintext []byte, recipientPub *ecdsa.PublicKey, signerPriv *ecdsa.Pri
 	if err != nil {
 		return "", fmt.Errorf("envelope: ECDH: %w", err)
 	}
+	defer clear(shared)
 
 	key, err := deriveKey(shared)
 	if err != nil {
 		return "", err
 	}
+	defer clear(key)
 
 	gcm, err := newGCM(key)
 	if err != nil {
@@ -134,6 +136,9 @@ func Open(token string, recipientPriv *ecdsa.PrivateKey, signerPub *ecdsa.Public
 	if env.Alg != algSign {
 		return nil, fmt.Errorf("envelope: unsupported signature alg %q", env.Alg)
 	}
+	if env.SID != "" && env.SID != KeyID(signerPub) {
+		return nil, errors.New("envelope: signer key id mismatch")
+	}
 
 	sig, err := b64.DecodeString(env.Sig)
 	if err != nil {
@@ -154,6 +159,9 @@ func Open(token string, recipientPriv *ecdsa.PrivateKey, signerPub *ecdsa.Public
 	if inner.Enc != encAlg {
 		return nil, fmt.Errorf("envelope: unsupported content alg %q", inner.Enc)
 	}
+	if inner.RID != "" && inner.RID != KeyID(&recipientPriv.PublicKey) {
+		return nil, errors.New("envelope: recipient key id mismatch")
+	}
 
 	recipientECDH, err := recipientPriv.ECDH()
 	if err != nil {
@@ -171,11 +179,13 @@ func Open(token string, recipientPriv *ecdsa.PrivateKey, signerPub *ecdsa.Public
 	if err != nil {
 		return nil, fmt.Errorf("envelope: ECDH: %w", err)
 	}
+	defer clear(shared)
 
 	key, err := deriveKey(shared)
 	if err != nil {
 		return nil, err
 	}
+	defer clear(key)
 	gcm, err := newGCM(key)
 	if err != nil {
 		return nil, err

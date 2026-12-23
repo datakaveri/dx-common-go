@@ -17,8 +17,9 @@
 //	errors.Is(err, errors.ErrNotFound)   // any not-found, whatever its message
 //	var e *errors.Error; errors.As(err, &e)
 //
-// Layer: L0 (kernel). Imports stdlib plus google.golang.org/grpc/codes, which
-// is a leaf enum package and does not pull in the gRPC runtime.
+// Layer: L0 (kernel). Imports the standard library only — transport mappings
+// live in platform/http and platform/grpc so non-gRPC binaries never pull gRPC
+// packages through the error taxonomy.
 package errors
 
 import (
@@ -178,10 +179,11 @@ func MethodNotAllowed(message string, details ...string) *Error {
 // Wrap classifies an arbitrary error, keeping it reachable through errors.Is
 // and errors.As while presenting message to the client.
 //
-// Wrapping nil returns nil, so a call site can wrap unconditionally:
+// Wrapping nil returns a nil error interface, so a call site can wrap
+// unconditionally without producing a typed-nil (*Error)(nil):
 //
 //	return errors.Wrap(err, errors.CodeDatabase, "could not load policy")
-func Wrap(err error, code Code, message string) *Error {
+func Wrap(err error, code Code, message string) error {
 	if err == nil {
 		return nil
 	}

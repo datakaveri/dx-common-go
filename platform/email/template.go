@@ -3,6 +3,7 @@ package email
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // DefaultQueue matches the controlplane's default emailQueue config.
@@ -46,6 +47,12 @@ func (r TemplateRequest) Validate() error {
 	}
 	if r.TemplateStructure == "" {
 		return errors.New("email: templateStructure is required")
+	}
+	if r.TemplateType == TemplateTypePath && (strings.Contains(r.TemplateStructure, "..") || strings.ContainsAny(r.TemplateStructure, "\r\n\x00")) {
+		return errors.New("email: templateStructure path must not contain '..' or control characters")
+	}
+	if strings.ContainsAny(r.Subject, "\r\n\x00") {
+		return errors.New("email: subject must not contain CR/LF or NUL characters")
 	}
 	return nil
 }

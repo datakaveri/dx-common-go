@@ -62,8 +62,11 @@ func (r Request) Limit() int { return r.Size }
 // Prefer keyset pagination (Cursor) for deep pages: OFFSET makes the database
 // scan and discard every preceding row, so cost grows with page number.
 func (r Request) Offset() int {
-	if r.Page < DefaultPage {
+	if r.Page <= DefaultPage || r.Size <= 0 {
 		return 0
+	}
+	if r.Page-1 > math.MaxInt/r.Size {
+		return math.MaxInt
 	}
 	return (r.Page - 1) * r.Size
 }

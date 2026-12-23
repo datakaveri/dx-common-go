@@ -1,6 +1,9 @@
 package sql
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // AfterCommit defers fn until the current transaction commits.
 //
@@ -45,12 +48,20 @@ type hooks struct {
 func (h *hooks) add(fn func(context.Context) error) { h.fns = append(h.fns, fn) }
 
 func (h *hooks) run(ctx context.Context) error {
+	if len(h.fns) == 0 {
+		return nil
+	}
+	// Run every hook even if an earlier one fails, on a non-cancelled view of
+	// ctx: the database transaction has ALREADY committed, so skipping a later
+	// cache-invalidation hook leaves stale data behind.
+	hookCtx := context.WithoutCancel(ctx)
+	var errs []error
 	for _, fn := range h.fns {
-		if err := fn(ctx); err != nil {
-			return err
+		if err := fn(hookCtx); err != nil {
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 type hooksKey struct{}

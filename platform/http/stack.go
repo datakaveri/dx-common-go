@@ -359,19 +359,24 @@ func corsMiddleware(cfg CORSConfig) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if origin := r.Header.Get("Origin"); origin != "" {
+				if !allowAll {
+					// Always Vary on Origin when using an explicit allowlist so
+					// shared caches do not serve a disallowed response (lacking
+					// Access-Control-Allow-Origin) to an allowed origin later.
+					w.Header().Add("Vary", "Origin")
+				}
 				switch {
 				case allowAll:
 					w.Header().Set("Access-Control-Allow-Origin", "*")
+					w.Header().Set("Access-Control-Allow-Methods", methods)
+					w.Header().Set("Access-Control-Allow-Headers", headers)
+					w.Header().Set("Access-Control-Max-Age", maxAge)
 				case originAllowed(cfg.AllowedOrigins, origin):
 					w.Header().Set("Access-Control-Allow-Origin", origin)
-					// Vary, because the response now depends on the request's
-					// Origin — without it a shared cache serves one origin's
-					// allow header to another.
-					w.Header().Add("Vary", "Origin")
+					w.Header().Set("Access-Control-Allow-Methods", methods)
+					w.Header().Set("Access-Control-Allow-Headers", headers)
+					w.Header().Set("Access-Control-Max-Age", maxAge)
 				}
-				w.Header().Set("Access-Control-Allow-Methods", methods)
-				w.Header().Set("Access-Control-Allow-Headers", headers)
-				w.Header().Set("Access-Control-Max-Age", maxAge)
 			}
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -392,10 +397,15 @@ func originAllowed(allowed []string, origin string) bool {
 }
 
 // perRoute wraps a route handler with the middleware that must NOT apply to a
-// streaming route: the request timeout and response compression.
+// streaming route: the request timeout and response compression. On streaming
+// routes it also clears any socket write deadline set by http.Server.WriteTimeout
+// so SSE feeds and large downloads are not terminated at 30s.
 func perRoute(h http.HandlerFunc, streaming bool, timeout time.Duration) http.HandlerFunc {
 	if streaming {
-		return h
+		return func(w http.ResponseWriter, r *http.Request) {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+			h(w, r)
+		}
 	}
 	var wrapped http.Handler = h
 	wrapped = middleware.Compress(compressionLevel)(wrapped)

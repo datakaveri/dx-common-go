@@ -72,6 +72,47 @@ jobs:
           go build -o /dev/null ./...
           go vet ./...
 
+  # Every nested Go module in the repository (drivers/*, dxappid, dxtest,
+  # dxtest/integration, examples/quickstart) must build, vet, and pass its unit
+  # tests independently with GOWORK=off.
+  nested-modules:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dir: drivers/amqp
+            test: "go test -race ./..."
+          - dir: drivers/redis
+            test: "go test -race ./..."
+          - dir: drivers/s3
+            test: "go test -race ./..."
+          - dir: drivers/elastic
+            test: "go test -race ./..."
+          - dir: platform/profile/dxappid
+            test: "go test -race ./..."
+          - dir: dxtest
+            test: "go test -run=^$ ./..."
+          - dir: dxtest/integration
+            test: "go test -run=^$ ./..."
+          - dir: examples/quickstart
+            test: "go test -race ./..."
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.dir }}/go.mod
+          cache: true
+          cache-dependency-path: ${{ matrix.dir }}/go.sum
+      - name: Build, vet, and test (${{ matrix.dir }})
+        working-directory: ${{ matrix.dir }}
+        env:
+          GOWORK: "off"
+        run: |
+          go build -o /dev/null ./...
+          go vet ./...
+          ${{ matrix.test }}
+
   # The apis module (shared gRPC contracts) is also its own Go module, so it
   # is built and tested on its own, like examples/.
   apis:

@@ -2,6 +2,7 @@ package openapi
 
 import (
 	"bytes"
+	"compress/gzip"
 	stderrors "errors"
 	"fmt"
 	"io"
@@ -80,6 +81,11 @@ func (d *Document) Validator(o Options, fail func(http.ResponseWriter, *http.Req
 			}
 			if o.ValidateRequests {
 				if err := openapi3filter.ValidateRequest(r.Context(), input); err != nil {
+					var maxErr *http.MaxBytesError
+					if stderrors.As(err, &maxErr) {
+						fail(w, r, errors.Validation(fmt.Sprintf("request body exceeds the %d byte limit", maxErr.Limit)))
+						return
+					}
 					fail(w, r, errors.Validation(o.detail(err), describe(err)))
 					return
 				}
@@ -95,18 +101,37 @@ func (d *Document) Validator(o Options, fail func(http.ResponseWriter, *http.Req
 			if rec.passthrough || !rec.wroteHeader {
 				return
 			}
+			bodyBytes := rec.buf.Bytes()
+			hdr := w.Header().Clone()
+			if strings.EqualFold(hdr.Get("Content-Encoding"), "gzip") {
+				gz, gerr := gzip.NewReader(bytes.NewReader(bodyBytes))
+				if gerr != nil {
+					fail(w, r, errors.Internal("response does not match the OpenAPI spec").WithCause(gerr))
+					return
+				}
+				decoded, rerr := io.ReadAll(gz)
+				_ = gz.Close()
+				if rerr != nil {
+					fail(w, r, errors.Internal("response does not match the OpenAPI spec").WithCause(rerr))
+					return
+				}
+				bodyBytes = decoded
+				hdr.Del("Content-Encoding")
+			}
 			respInput := &openapi3filter.ResponseValidationInput{
 				RequestValidationInput: input,
 				Status:                 rec.status,
-				Header:                 w.Header(),
-				Body:                   io.NopCloser(bytes.NewReader(rec.buf.Bytes())),
+				Header:                 hdr,
+				Body:                   io.NopCloser(bytes.NewReader(bodyBytes)),
 				Options: &openapi3filter.Options{
 					IncludeResponseStatus: true,
 					AuthenticationFunc:    openapi3filter.NoopAuthenticationFunc,
 				},
 			}
 			if err := openapi3filter.ValidateResponse(r.Context(), respInput); err != nil {
-				fail(w, r, errors.Internal("response does not match the OpenAPI spec: "+err.Error()))
+				// Keep the full schema error (which may contain response field
+				// values) in Cause for server logs, never in the client detail.
+				fail(w, r, errors.Internal("response does not match the OpenAPI spec").WithCause(err))
 				return
 			}
 			rec.emit()
