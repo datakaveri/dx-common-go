@@ -141,7 +141,7 @@ func (r *Repo[T]) Insert(ctx context.Context, values map[Column]any) (T, error) 
 	cols, args := splitMap(values)
 
 	var b strings.Builder
-	b.WriteString("INSERT INTO " + quoteOne(r.table) + " (")
+	b.WriteString("INSERT INTO " + quoteIdent(Column(r.table)) + " (")
 	for i, c := range cols {
 		if i > 0 {
 			b.WriteString(", ")
@@ -175,7 +175,7 @@ func (r *Repo[T]) Update(ctx context.Context, values map[Column]any, preds ...Pr
 	cols, args := splitMap(values)
 
 	var b strings.Builder
-	b.WriteString("UPDATE " + quoteOne(r.table) + " SET ")
+	b.WriteString("UPDATE " + quoteIdent(Column(r.table)) + " SET ")
 	for i, c := range cols {
 		if i > 0 {
 			b.WriteString(", ")
@@ -212,11 +212,16 @@ func (r *Repo[T]) Delete(ctx context.Context, preds ...Pred) (int64, error) {
 		return 0, errors.Internal("sql: refusing an unbounded DELETE — pass a predicate")
 	}
 	if r.softDelete != "" {
-		out, err := r.Update(ctx, map[Column]any{r.softDelete: r.deleted}, preds...)
-		return int64(len(out)), err
+		where, wargs := Where(r.scoped(preds), 1)
+		args := append([]any{r.deleted}, wargs...)
+		sql := "UPDATE " + quoteIdent(Column(r.table)) + " SET " + quoteIdent(r.softDelete) + " = $1"
+		if where != "" {
+			sql += " WHERE " + where
+		}
+		return r.querier(ctx).Exec(ctx, sql, args...)
 	}
 	where, args := Where(preds, 0)
-	return r.querier(ctx).Exec(ctx, "DELETE FROM "+quoteOne(r.table)+" WHERE "+where, args...)
+	return r.querier(ctx).Exec(ctx, "DELETE FROM "+quoteIdent(Column(r.table))+" WHERE "+where, args...)
 }
 
 // DeleteByID removes one row.
@@ -242,11 +247,17 @@ func (r *Repo[T]) projection() string {
 }
 
 // scoped appends the soft-delete filter, so a caller cannot forget it.
+// A nil active value renders IS NULL so nullable timestamp columns
+// (deleted_at TIMESTAMPTZ) match live rows properly instead of `= NULL`.
 func (r *Repo[T]) scoped(preds []Pred) []Pred {
 	if r.softDelete == "" {
 		return preds
 	}
-	return append(append([]Pred(nil), preds...), Eq(r.softDelete, r.active))
+	activePred := Eq(r.softDelete, r.active)
+	if r.active == nil {
+		activePred = Null(r.softDelete)
+	}
+	return append(append([]Pred(nil), preds...), activePred)
 }
 
 // ── Query ──────────────────────────────────────────────────────────────────
@@ -302,7 +313,7 @@ func (q *Query[T]) ForUpdate(skipLocked bool) *Query[T] {
 
 func (q *Query[T]) build(projection string) (string, []any) {
 	var b strings.Builder
-	b.WriteString("SELECT " + projection + " FROM " + quoteOne(q.repo.table))
+	b.WriteString("SELECT " + projection + " FROM " + quoteIdent(Column(q.repo.table)))
 
 	where, args := Where(q.repo.scoped(q.preds), 0)
 	if where != "" {
@@ -327,7 +338,9 @@ func (q *Query[T]) Find(ctx context.Context) ([]T, error) {
 
 // One returns the single matching row, or a not-found error.
 func (q *Query[T]) One(ctx context.Context) (T, error) {
-	sql, args := q.Limit(1).build(q.repo.projection())
+	c := *q
+	c.limit = 1
+	sql, args := c.build(q.repo.projection())
 	return One[T](q.repo.querier(ctx).Query(ctx, sql, args...))
 }
 

@@ -120,9 +120,10 @@ func Publish[T any](ctx context.Context, o *Outbox, t Topic[T], payload T, opts 
 
 // pending is one claimed row.
 type pending struct {
-	id    string
-	topic string
-	event Event
+	id         string
+	topic      string
+	event      Event
+	corruptErr error
 	// token is the claim this row was leased under. markSent requires it, so a
 	// dispatcher that lost its lease cannot mark another's row sent.
 	token string
@@ -148,7 +149,7 @@ func (o *Outbox) claim(ctx context.Context, limit int) ([]pending, error) {
 			SELECT id FROM %s
 			 WHERE sent_at IS NULL
 			   AND (claimed_until IS NULL OR claimed_until < now())
-			 ORDER BY created_at
+			 ORDER BY attempts, created_at
 			 LIMIT $1
 			 FOR UPDATE SKIP LOCKED
 		)
@@ -176,12 +177,14 @@ func (o *Outbox) claim(ctx context.Context, limit int) ([]pending, error) {
 		}
 		var st stored
 		if err := json.Unmarshal(body, &st); err != nil {
-			// A row that will never decode must not be claimed forever. It is
-			// marked sent and reported, not retried — the alternative is a
-			// dispatcher that stalls on one bad row and delivers nothing.
+			// A row that will never decode must not be claimed forever. Mark it
+			// sent and hand the decode failure to the dispatcher so it is logged
+			// at ERROR rather than dropped in silence.
 			if merr := o.markSent(ctx, p.id, token); merr != nil {
 				return nil, merr
 			}
+			p.corruptErr = err
+			out = append(out, p)
 			continue
 		}
 		p.event = st.Event
@@ -310,6 +313,10 @@ func (d *Dispatcher) drain(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	for _, p := range rows {
+		if p.corruptErr != nil {
+			d.log.Error("outbox dropping corrupt row", "id", p.id, "topic", p.topic, "error", p.corruptErr)
+			continue
+		}
 		if err := d.bus.Publish(ctx, p.topic, p.event); err != nil {
 			// Left unsent deliberately: the attempt counter was already bumped
 			// by claim, and the next pass retries it. Marking it sent here

@@ -45,7 +45,7 @@ func (r *Repo[T]) Upsert(ctx context.Context, values map[Column]any, conflict []
 	}
 
 	var b strings.Builder
-	b.WriteString("INSERT INTO " + quoteOne(r.table) + " (")
+	b.WriteString("INSERT INTO " + quoteIdent(Column(r.table)) + " (")
 	for i, c := range cols {
 		if i > 0 {
 			b.WriteString(", ")
@@ -104,7 +104,7 @@ func (r *Repo[T]) InsertIgnore(ctx context.Context, values map[Column]any, confl
 	cols, args := splitMap(values)
 
 	var b strings.Builder
-	b.WriteString("INSERT INTO " + quoteOne(r.table) + " (")
+	b.WriteString("INSERT INTO " + quoteIdent(Column(r.table)) + " (")
 	for i, c := range cols {
 		if i > 0 {
 			b.WriteString(", ")
@@ -162,7 +162,7 @@ func (r *Repo[T]) InsertMany(ctx context.Context, rows []map[Column]any) ([]T, e
 	args = append(args, firstArgs...)
 
 	var b strings.Builder
-	b.WriteString("INSERT INTO " + quoteOne(r.table) + " (")
+	b.WriteString("INSERT INTO " + quoteIdent(Column(r.table)) + " (")
 	for i, c := range cols {
 		if i > 0 {
 			b.WriteString(", ")

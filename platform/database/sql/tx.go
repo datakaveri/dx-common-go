@@ -65,14 +65,19 @@ func NewManager(db DB) Manager { return &manager{db: db} }
 type manager struct{ db DB }
 
 func (m *manager) Do(ctx context.Context, fn func(context.Context) error, opts ...TxOption) error {
+	_, err := m.doAttempt(ctx, fn, opts...)
+	return err
+}
+
+func (m *manager) doAttempt(ctx context.Context, fn func(context.Context) error, opts ...TxOption) (bool, error) {
 	// Already in a transaction: join it. Only the outermost Do commits.
 	if _, ok := TxFrom(ctx); ok {
-		return fn(ctx)
+		return false, fn(ctx)
 	}
 
 	tx, err := m.db.Begin(ctx, opts...)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	// Rollback on panic as well as on error. Without this a panic mid-write
@@ -93,17 +98,17 @@ func (m *manager) Do(ctx context.Context, fn func(context.Context) error, opts .
 	// an attempt that failed must be discarded with it rather than firing later.
 	h := &hooks{}
 	if err := fn(withHooks(withTx(ctx, tx), h)); err != nil {
-		return err
+		return false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return err
+		return false, err
 	}
 	committed = true
 
 	// Post-commit effects. The transaction is durable at this point, so a hook
-	// failure is reported but cannot undo it — which is exactly why work the
-	// commit depends on must NOT be registered here.
-	return h.run(ctx)
+	// failure is reported but cannot undo it — and committed=true tells DoRetry
+	// never to re-execute fn on a post-commit hook error.
+	return true, h.run(ctx)
 }
 
 const (
@@ -120,12 +125,12 @@ func (m *manager) DoRetry(ctx context.Context, fn func(context.Context) error, o
 
 	var lastErr error
 	for attempt := 1; attempt <= maxTxAttempts; attempt++ {
-		err := m.Do(ctx, fn, opts...)
+		committed, err := m.doAttempt(ctx, fn, opts...)
 		if err == nil {
 			return nil
 		}
 		lastErr = err
-		if !IsRetryable(err) {
+		if committed || !IsRetryable(err) {
 			return err
 		}
 		if attempt == maxTxAttempts {

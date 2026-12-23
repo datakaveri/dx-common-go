@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/exaring/otelpgx"
@@ -235,7 +236,8 @@ func copyFrom(ctx context.Context, c copier, table string, columns []Column, val
 	for i, col := range columns {
 		cols[i] = string(col)
 	}
-	n, err := c.CopyFrom(ctx, pgx.Identifier{table}, cols, pgx.CopyFromRows(values))
+	ident := pgx.Identifier(strings.Split(table, "."))
+	n, err := c.CopyFrom(ctx, ident, cols, pgx.CopyFromRows(values))
 	return n, MapError(err)
 }
 
@@ -272,21 +274,30 @@ type slowQueryTracer struct {
 
 type traceKey struct{}
 
-func (t *slowQueryTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
-	return context.WithValue(ctx, traceKey{}, time.Now())
+type startedQuery struct {
+	at  time.Time
+	sql string
+}
+
+func (t *slowQueryTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	return context.WithValue(ctx, traceKey{}, startedQuery{at: time.Now(), sql: data.SQL})
 }
 
 func (t *slowQueryTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
-	start, ok := ctx.Value(traceKey{}).(time.Time)
+	sq, ok := ctx.Value(traceKey{}).(startedQuery)
 	if !ok {
 		return
 	}
-	if d := time.Since(start); d >= t.threshold {
+	if d := time.Since(sq.at); d >= t.threshold {
 		// ctx is the query's own context, so the line carries the request_id
 		// (or task, or event) of whatever ran the query.
+		sqlText := sq.sql
+		if sqlText == "" {
+			sqlText = data.CommandTag.String()
+		}
 		t.logger.WarnContext(ctx, "slow query",
 			slog.Duration("took", d),
-			slog.String("sql", truncate(data.CommandTag.String(), 200)),
+			slog.String("sql", truncate(sqlText, 200)),
 			dxlog.Err(data.Err))
 	}
 }
