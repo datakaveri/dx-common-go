@@ -119,3 +119,19 @@ func TestWorkloadModeNeedsNoKeycloakClient(t *testing.T) {
 		t.Fatal("controlplane mode still needs token_url/client_id/client_secret")
 	}
 }
+
+func TestTypedNilWorkloadTokensFailsCleanlyWithoutPanic(t *testing.T) {
+	f := &fakeVerifier{}
+	c, err := NewClient(Config{Enabled: true, Address: serve(t, f), WorkloadDestination: "dx-user-go"})
+	if err != nil {
+		t.Fatalf("new: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+
+	var nilTokens *staticTokens
+	c.WithWorkload(nilTokens)
+
+	if _, err := c.VerifyAppId(context.Background(), "app-1", "s3cret"); err == nil {
+		t.Fatal("expected error when workload mode has a typed-nil token source")
+	}
+}

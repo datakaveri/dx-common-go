@@ -97,6 +97,27 @@ func TestNothingExtraWithoutSignerOrRequestID(t *testing.T) {
 	}
 }
 
+// A service with workload_issuer.enabled=false often holds a typed-nil
+// *issuer.Source variable and passes it unconditionally to WithWorkload;
+// Dial must treat that typed nil identically to an untyped nil rather than
+// installing workloadInterceptor and panicking on the first RPC.
+func TestTypedNilTokenSourceAddsNoWorkloadInterceptor(t *testing.T) {
+	addr, last := server(t)
+	var nilTokens *tokens
+	conn, err := client.Dial(client.Config{Target: addr}, client.WithWorkload(nilTokens, "dx-catalogue-go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := healthpb.NewHealthClient(conn).Check(context.Background(), &healthpb.HealthCheckRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	md := last()
+	if got := md.Get(strings.ToLower(workload.HdrWorkload)); len(got) != 0 {
+		t.Errorf("unexpected workload metadata %v", got)
+	}
+}
+
 func TestReachable(t *testing.T) {
 	addr, _ := server(t)
 	conn, err := client.Dial(client.Config{Target: addr})

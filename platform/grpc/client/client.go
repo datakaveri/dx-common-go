@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
@@ -83,10 +84,35 @@ type options struct {
 // WithWorkload presents this service's identity on every call: a credential
 // for audience (the called service's workload name) from tokens, in the
 // X-DX-Workload metadata the receiving server's workload verifier checks. A
-// nil tokens is allowed and adds nothing, so a service can pass its signer
-// unconditionally and let config decide whether it exists.
+// nil tokens (including a typed-nil pointer such as (*issuer.Source)(nil)) is
+// allowed and adds nothing, so a service can pass its signer unconditionally
+// and let config decide whether it exists.
 func WithWorkload(tokens TokenSource, audience string) Option {
-	return func(o *options) { o.tokens, o.audience = tokens, audience }
+	return func(o *options) {
+		if isNilTokenSource(tokens) {
+			o.tokens, o.audience = nil, ""
+			return
+		}
+		o.tokens, o.audience = tokens, audience
+	}
+}
+
+// isNilTokenSource reports whether tokens is an untyped nil or an interface
+// holding a nil pointer/reference. Services declare `var src *issuer.Source`
+// and leave it nil when workload_issuer.enabled is false; passing that typed
+// nil into WithWorkload boxes a non-nil interface that would otherwise panic
+// inside workloadInterceptor on the first RPC.
+func isNilTokenSource(tokens TokenSource) bool {
+	if tokens == nil {
+		return true
+	}
+	v := reflect.ValueOf(tokens)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	default:
+		return false
+	}
 }
 
 // WithoutRetry turns off automatic retries, for a call that must not be
@@ -144,7 +170,7 @@ func Dial(cfg Config, opts ...Option) (*Conn, error) {
 	// Order: request id and identity first, so a retried attempt carries them
 	// too; then retry; then the caller's own.
 	unary := []grpc.UnaryClientInterceptor{propagateRequestID}
-	if o.tokens != nil {
+	if !isNilTokenSource(o.tokens) {
 		unary = append(unary, workloadInterceptor(o.tokens, o.audience))
 	}
 	if o.retry {
