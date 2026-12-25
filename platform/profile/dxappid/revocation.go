@@ -62,8 +62,9 @@ func NewRevocationConsumer(queuePrefix string, log *slog.Logger, inv ...Invalida
 	return &RevocationConsumer{inv: inv, log: log, queuePrefix: queuePrefix}
 }
 
-// Run consumes until ctx is cancelled; it returns at once when cfg.URL is
-// empty.
+// Run consumes until ctx is cancelled. When cfg.URL is empty, it logs a single
+// disabled warning and blocks until ctx is cancelled so services supervising
+// Run via bootstrap.App.Background do not trigger an early-return restart loop.
 //
 // It opens a bus of its own on cfg.URL, because revocations are published
 // on another vhost than the service's events. Every copy of the service
@@ -77,6 +78,7 @@ func NewRevocationConsumer(queuePrefix string, log *slog.Logger, inv ...Invalida
 func (c *RevocationConsumer) Run(ctx context.Context, cfg RevocationConfig) {
 	if cfg.URL == "" {
 		c.log.WarnContext(ctx, "appId revocation consumer disabled; a revoked app stays valid until its cache entry expires")
+		<-ctx.Done()
 		return
 	}
 	exchange := cfg.Exchange

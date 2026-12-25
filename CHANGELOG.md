@@ -38,6 +38,14 @@ consolidates all shared gRPC contracts into `apis/`.
 
 ### Fixed
 
+- **Pre-promotion live fleet audit fixes (`platform/grpc/client`, `platform/profile/dxappid`):**
+  - `platform/grpc/client.WithWorkload` (and `dxappid.Client.WithWorkload`) now normalize typed-nil `TokenSource` /
+    `WorkloadTokens` pointers (such as `(*issuer.Source)(nil)` when `workload_issuer.enabled` is `false`) to `nil`,
+    preventing a nil-receiver panic on outbound RPCs when a service passes its optional workload signer
+    unconditionally.
+  - `dxappid.RevocationConsumer.Run` now blocks on `<-ctx.Done()` after logging its single disabled warning when
+    `RevocationConfig.URL` is empty, satisfying `bootstrap.App.Background`'s run-until-cancelled contract without
+    spurious early-return restart warnings.
 - **Security, runtime, SQL, HTTP, and API-seal hardening:**
   - `platform/errors.Wrap` now returns the `error` interface directly instead of `*Error`, preventing typed-nil
     panics when `Wrap(nil, ...)` is assigned to `error`.
