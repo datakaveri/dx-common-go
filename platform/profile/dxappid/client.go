@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"reflect"
 	"sync"
 	"time"
 
@@ -76,9 +77,29 @@ func NewClient(cfg Config) (*Client, error) {
 }
 
 // WithWorkload sets the workload credential source used in workload mode.
+// A typed-nil pointer (for example (*issuer.Source)(nil) when workload_issuer
+// is disabled) is normalized to nil so authCtx returns a clear configuration
+// error instead of panicking on a nil receiver.
 func (c *Client) WithWorkload(w WorkloadTokens) *Client {
+	if isNilWorkloadTokens(w) {
+		c.workload = nil
+		return c
+	}
 	c.workload = w
 	return c
+}
+
+func isNilWorkloadTokens(w WorkloadTokens) bool {
+	if w == nil {
+		return true
+	}
+	v := reflect.ValueOf(w)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	default:
+		return false
+	}
 }
 
 // Invalidate drops every cached verification of appID — the revocation hook
