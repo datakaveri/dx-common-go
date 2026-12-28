@@ -19,6 +19,7 @@ package audit
 import (
 	"context"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -137,6 +138,15 @@ func (r *Record) SetActorFrom(ctx context.Context) {
 
 type ctxKey struct{}
 
+type extraKey struct{}
+
+// extras holds additional side-effect audit records attached to a single
+// request via AddRecord. A mutex keeps concurrent handler goroutines safe.
+type extras struct {
+	mu   sync.Mutex
+	recs []*Record
+}
+
 // FromCtx returns the request's record, or nil outside Middleware.
 func FromCtx(ctx context.Context) *Record {
 	r, _ := ctx.Value(ctxKey{}).(*Record)
@@ -160,6 +170,74 @@ func SetAction(ctx context.Context, action string) *Record {
 	return r
 }
 
+// AddRecord attaches an additional audit record to the request for a side
+// effect of the call (for example, closing related requests when revoking KYC
+// or deleting a policy). The new record copies the caller and request metadata
+// from the primary record with a fresh UUID, the given action, and an empty
+// asset and context, and is published after the primary record under the same
+// 2xx status rule. Returns nil outside Middleware.
+func AddRecord(ctx context.Context, action string) *Record {
+	base := FromCtx(ctx)
+	ex, _ := ctx.Value(extraKey{}).(*extras)
+	if base == nil || ex == nil {
+		return nil
+	}
+	if base.UserID == "" {
+		if c, ok := callerFrom(ctx); ok {
+			base.fillIdentity(c)
+		}
+	}
+	r := &Record{
+		ID:            uuid.NewString(),
+		Action:        action,
+		LogType:       LogTypeUserAction,
+		UserID:        base.UserID,
+		UserName:      base.UserName,
+		Role:          base.Role,
+		Issuer:        base.Issuer,
+		OrgID:         base.OrgID,
+		OrgName:       base.OrgName,
+		OrgType:       base.OrgType,
+		AppID:         base.AppID,
+		DelegateID:    base.DelegateID,
+		ActorType:     base.ActorType,
+		DelegatorID:   base.DelegatorID,
+		DelegatorRole: base.DelegatorRole,
+		API:           base.API,
+		Method:        base.Method,
+		OriginServer:  base.OriginServer,
+		RequestID:     base.RequestID,
+		IPAddress:     base.IPAddress,
+		UserAgent:     base.UserAgent,
+		CreatedAt:     base.CreatedAt,
+	}
+	ex.mu.Lock()
+	ex.recs = append(ex.recs, r)
+	ex.mu.Unlock()
+	return r
+}
+
+// toPublish collects the records Middleware sends once the response finishes:
+// the primary record (if it has an action) followed by any non-empty AddRecord
+// entries, published only when status is an audited 2xx code.
+func toPublish(rec *Record, ex *extras, status int) []*Record {
+	if _, ok := statusesToAudit[status]; !ok {
+		return nil
+	}
+	var out []*Record
+	if rec.Action != "" {
+		out = append(out, rec)
+	}
+	ex.mu.Lock()
+	defer ex.mu.Unlock()
+	for _, r := range ex.recs {
+		if r.Action != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // statusesToAudit: a record is published only for a successful request.
 var statusesToAudit = map[int]struct{}{
 	http.StatusOK:        {},
@@ -167,10 +245,11 @@ var statusesToAudit = map[int]struct{}{
 	http.StatusNoContent: {},
 }
 
-// Middleware puts a record on every request's context and publishes it when
-// the handler named an action (SetAction) and the response is 200, 201 or
-// 204. Publishing happens after the response, detached from the request, so
-// a slow broker never slows a request down. A nil pub records nothing.
+// Middleware puts a record on every request's context and publishes it (along
+// with any side-effect records added via AddRecord) when the response is 200,
+// 201 or 204. Publishing happens after the response, detached from the request
+// lifetime, in order, so a slow broker never slows a request down. A nil pub
+// records nothing.
 func Middleware(pub *Publisher, originServer string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -181,15 +260,24 @@ func Middleware(pub *Publisher, originServer string) func(http.Handler) http.Han
 			}
 			rec := NewRecord(ctx, originServer, req.URL.Path, req.Method, clientip.From(req, 0),
 				req.UserAgent(), requestID)
+			ex := &extras{}
+			reqCtx := context.WithValue(context.WithValue(ctx, ctxKey{}, rec), extraKey{}, ex)
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-			next.ServeHTTP(sw, req.WithContext(context.WithValue(ctx, ctxKey{}, rec)))
-			if pub == nil || rec.Action == "" {
+			next.ServeHTTP(sw, req.WithContext(reqCtx))
+			if pub == nil {
 				return
 			}
-			if _, ok := statusesToAudit[sw.status]; !ok {
+			recs := toPublish(rec, ex, sw.status)
+			if len(recs) == 0 {
 				return
 			}
-			go pub.Publish(context.WithoutCancel(ctx), rec)
+			// Fire-and-forget off the request path, preserving main-then-extra order.
+			go func() {
+				pubCtx := context.WithoutCancel(ctx)
+				for _, r := range recs {
+					pub.Publish(pubCtx, r)
+				}
+			}()
 		})
 	}
 }

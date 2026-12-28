@@ -33,6 +33,8 @@ consolidates all shared gRPC contracts into `apis/`.
   wire descriptors (pinned in `apis/contract_test.go`).
 - **`platform/email`:** carried `Attachment`, `MaxAttachments`, `MaxAttachmentBytes`, and `Message.Attachments`
   validation from `origin/dev` PR #49.
+- **`platform/audit.AddRecord`:** carried side-effect audit record support from `origin/dev` PR #50 (`Middleware`
+  publishes extra records after the primary record in order under the same 2xx rule).
 - **`platform/http/openapi`:** exposed `Rule.MinProps` and `Rule.MaxProps` so services mapping schema failures
   need not import `kin-openapi`.
 
