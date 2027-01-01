@@ -76,6 +76,16 @@ service CatalogueService {
   // Errors: INVALID_ARGUMENT (no ids, or more than 1000), UNAUTHENTICATED,
   //         PERMISSION_DENIED.
   rpc SelectItemsByActivity(SelectItemsByActivityRequest) returns (SelectItemsByActivityResponse);
+
+  // CountItemsInDepartments counts the organisation's items that any of the
+  // departments owns, whatever their status: dx-user-go does not delete a
+  // department that still owns items. An item the organisation itself owns is
+  // in no department. Served only to the workloads the catalogue lists as
+  // activity callers.
+  //
+  // Errors: INVALID_ARGUMENT (no organisation or no departments),
+  //         UNAUTHENTICATED, PERMISSION_DENIED.
+  rpc CountItemsInDepartments(CountItemsInDepartmentsRequest) returns (CountItemsInDepartmentsResponse);
 }
 
 message GetItemRequest {
@@ -197,4 +207,15 @@ message SelectItemsByActivityRequest {
 message SelectItemsByActivityResponse {
   // The ids kept, in no particular order.
   repeated string item_ids = 1;
+}
+
+message CountItemsInDepartmentsRequest {
+  // Organisation id (UUID).
+  string organization_id = 1;
+  // Department ids (UUIDs). Sub-departments are not added: name them all.
+  repeated string department_ids = 2;
+}
+
+message CountItemsInDepartmentsResponse {
+  int64 count = 1;
 }

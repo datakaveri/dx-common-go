@@ -859,6 +859,104 @@ func (x *SelectItemsByActivityResponse) GetItemIds() []string {
 	return nil
 }
 
+type CountItemsInDepartmentsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Organisation id (UUID).
+	OrganizationId string `protobuf:"bytes,1,opt,name=organization_id,json=organizationId,proto3" json:"organization_id,omitempty"`
+	// Department ids (UUIDs). Sub-departments are not added: name them all.
+	DepartmentIds []string `protobuf:"bytes,2,rep,name=department_ids,json=departmentIds,proto3" json:"department_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountItemsInDepartmentsRequest) Reset() {
+	*x = CountItemsInDepartmentsRequest{}
+	mi := &file_dx_catalogue_v1_catalogue_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountItemsInDepartmentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountItemsInDepartmentsRequest) ProtoMessage() {}
+
+func (x *CountItemsInDepartmentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dx_catalogue_v1_catalogue_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountItemsInDepartmentsRequest.ProtoReflect.Descriptor instead.
+func (*CountItemsInDepartmentsRequest) Descriptor() ([]byte, []int) {
+	return file_dx_catalogue_v1_catalogue_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *CountItemsInDepartmentsRequest) GetOrganizationId() string {
+	if x != nil {
+		return x.OrganizationId
+	}
+	return ""
+}
+
+func (x *CountItemsInDepartmentsRequest) GetDepartmentIds() []string {
+	if x != nil {
+		return x.DepartmentIds
+	}
+	return nil
+}
+
+type CountItemsInDepartmentsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Count         int64                  `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountItemsInDepartmentsResponse) Reset() {
+	*x = CountItemsInDepartmentsResponse{}
+	mi := &file_dx_catalogue_v1_catalogue_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountItemsInDepartmentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountItemsInDepartmentsResponse) ProtoMessage() {}
+
+func (x *CountItemsInDepartmentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dx_catalogue_v1_catalogue_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountItemsInDepartmentsResponse.ProtoReflect.Descriptor instead.
+func (*CountItemsInDepartmentsResponse) Descriptor() ([]byte, []int) {
+	return file_dx_catalogue_v1_catalogue_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *CountItemsInDepartmentsResponse) GetCount() int64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
 var File_dx_catalogue_v1_catalogue_proto protoreflect.FileDescriptor
 
 const file_dx_catalogue_v1_catalogue_proto_rawDesc = "" +
@@ -916,18 +1014,24 @@ const file_dx_catalogue_v1_catalogue_proto_rawDesc = "" +
 	"\bitem_ids\x18\x01 \x03(\tR\aitemIds\x12\x16\n" +
 	"\x06active\x18\x02 \x01(\bR\x06active\":\n" +
 	"\x1dSelectItemsByActivityResponse\x12\x19\n" +
-	"\bitem_ids\x18\x01 \x03(\tR\aitemIds*:\n" +
+	"\bitem_ids\x18\x01 \x03(\tR\aitemIds\"p\n" +
+	"\x1eCountItemsInDepartmentsRequest\x12'\n" +
+	"\x0forganization_id\x18\x01 \x01(\tR\x0eorganizationId\x12%\n" +
+	"\x0edepartment_ids\x18\x02 \x03(\tR\rdepartmentIds\"7\n" +
+	"\x1fCountItemsInDepartmentsResponse\x12\x14\n" +
+	"\x05count\x18\x01 \x01(\x03R\x05count*:\n" +
 	"\x03Use\x12\x13\n" +
 	"\x0fUSE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bUSE_VIEW\x10\x01\x12\x10\n" +
-	"\fUSE_DOWNLOAD\x10\x022\xed\x04\n" +
+	"\fUSE_DOWNLOAD\x10\x022\xeb\x05\n" +
 	"\x10CatalogueService\x12L\n" +
 	"\aGetItem\x12\x1f.dx.catalogue.v1.GetItemRequest\x1a .dx.catalogue.v1.GetItemResponse\x12j\n" +
 	"\x11GetItemAccessInfo\x12).dx.catalogue.v1.GetItemAccessInfoRequest\x1a*.dx.catalogue.v1.GetItemAccessInfoResponse\x12j\n" +
 	"\x11GetItemWithAccess\x12).dx.catalogue.v1.GetItemWithAccessRequest\x1a*.dx.catalogue.v1.GetItemWithAccessResponse\x12j\n" +
 	"\x11TransferOwnership\x12).dx.catalogue.v1.TransferOwnershipRequest\x1a*.dx.catalogue.v1.TransferOwnershipResponse\x12O\n" +
 	"\bCountUse\x12 .dx.catalogue.v1.CountUseRequest\x1a!.dx.catalogue.v1.CountUseResponse\x12v\n" +
-	"\x15SelectItemsByActivity\x12-.dx.catalogue.v1.SelectItemsByActivityRequest\x1a..dx.catalogue.v1.SelectItemsByActivityResponseBAZ?github.com/datakaveri/dx-common-go/grpc/cataloguepb;cataloguepbb\x06proto3"
+	"\x15SelectItemsByActivity\x12-.dx.catalogue.v1.SelectItemsByActivityRequest\x1a..dx.catalogue.v1.SelectItemsByActivityResponse\x12|\n" +
+	"\x17CountItemsInDepartments\x12/.dx.catalogue.v1.CountItemsInDepartmentsRequest\x1a0.dx.catalogue.v1.CountItemsInDepartmentsResponseBAZ?github.com/datakaveri/dx-common-go/grpc/cataloguepb;cataloguepbb\x06proto3"
 
 var (
 	file_dx_catalogue_v1_catalogue_proto_rawDescOnce sync.Once
@@ -942,22 +1046,24 @@ func file_dx_catalogue_v1_catalogue_proto_rawDescGZIP() []byte {
 }
 
 var file_dx_catalogue_v1_catalogue_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_dx_catalogue_v1_catalogue_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_dx_catalogue_v1_catalogue_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_dx_catalogue_v1_catalogue_proto_goTypes = []any{
-	(Use)(0),                              // 0: dx.catalogue.v1.Use
-	(*GetItemRequest)(nil),                // 1: dx.catalogue.v1.GetItemRequest
-	(*GetItemResponse)(nil),               // 2: dx.catalogue.v1.GetItemResponse
-	(*GetItemAccessInfoRequest)(nil),      // 3: dx.catalogue.v1.GetItemAccessInfoRequest
-	(*GetItemAccessInfoResponse)(nil),     // 4: dx.catalogue.v1.GetItemAccessInfoResponse
-	(*GetItemWithAccessRequest)(nil),      // 5: dx.catalogue.v1.GetItemWithAccessRequest
-	(*GetItemWithAccessResponse)(nil),     // 6: dx.catalogue.v1.GetItemWithAccessResponse
-	(*Item)(nil),                          // 7: dx.catalogue.v1.Item
-	(*TransferOwnershipRequest)(nil),      // 8: dx.catalogue.v1.TransferOwnershipRequest
-	(*TransferOwnershipResponse)(nil),     // 9: dx.catalogue.v1.TransferOwnershipResponse
-	(*CountUseRequest)(nil),               // 10: dx.catalogue.v1.CountUseRequest
-	(*CountUseResponse)(nil),              // 11: dx.catalogue.v1.CountUseResponse
-	(*SelectItemsByActivityRequest)(nil),  // 12: dx.catalogue.v1.SelectItemsByActivityRequest
-	(*SelectItemsByActivityResponse)(nil), // 13: dx.catalogue.v1.SelectItemsByActivityResponse
+	(Use)(0),                                // 0: dx.catalogue.v1.Use
+	(*GetItemRequest)(nil),                  // 1: dx.catalogue.v1.GetItemRequest
+	(*GetItemResponse)(nil),                 // 2: dx.catalogue.v1.GetItemResponse
+	(*GetItemAccessInfoRequest)(nil),        // 3: dx.catalogue.v1.GetItemAccessInfoRequest
+	(*GetItemAccessInfoResponse)(nil),       // 4: dx.catalogue.v1.GetItemAccessInfoResponse
+	(*GetItemWithAccessRequest)(nil),        // 5: dx.catalogue.v1.GetItemWithAccessRequest
+	(*GetItemWithAccessResponse)(nil),       // 6: dx.catalogue.v1.GetItemWithAccessResponse
+	(*Item)(nil),                            // 7: dx.catalogue.v1.Item
+	(*TransferOwnershipRequest)(nil),        // 8: dx.catalogue.v1.TransferOwnershipRequest
+	(*TransferOwnershipResponse)(nil),       // 9: dx.catalogue.v1.TransferOwnershipResponse
+	(*CountUseRequest)(nil),                 // 10: dx.catalogue.v1.CountUseRequest
+	(*CountUseResponse)(nil),                // 11: dx.catalogue.v1.CountUseResponse
+	(*SelectItemsByActivityRequest)(nil),    // 12: dx.catalogue.v1.SelectItemsByActivityRequest
+	(*SelectItemsByActivityResponse)(nil),   // 13: dx.catalogue.v1.SelectItemsByActivityResponse
+	(*CountItemsInDepartmentsRequest)(nil),  // 14: dx.catalogue.v1.CountItemsInDepartmentsRequest
+	(*CountItemsInDepartmentsResponse)(nil), // 15: dx.catalogue.v1.CountItemsInDepartmentsResponse
 }
 var file_dx_catalogue_v1_catalogue_proto_depIdxs = []int32{
 	7,  // 0: dx.catalogue.v1.GetItemResponse.item:type_name -> dx.catalogue.v1.Item
@@ -969,14 +1075,16 @@ var file_dx_catalogue_v1_catalogue_proto_depIdxs = []int32{
 	8,  // 6: dx.catalogue.v1.CatalogueService.TransferOwnership:input_type -> dx.catalogue.v1.TransferOwnershipRequest
 	10, // 7: dx.catalogue.v1.CatalogueService.CountUse:input_type -> dx.catalogue.v1.CountUseRequest
 	12, // 8: dx.catalogue.v1.CatalogueService.SelectItemsByActivity:input_type -> dx.catalogue.v1.SelectItemsByActivityRequest
-	2,  // 9: dx.catalogue.v1.CatalogueService.GetItem:output_type -> dx.catalogue.v1.GetItemResponse
-	4,  // 10: dx.catalogue.v1.CatalogueService.GetItemAccessInfo:output_type -> dx.catalogue.v1.GetItemAccessInfoResponse
-	6,  // 11: dx.catalogue.v1.CatalogueService.GetItemWithAccess:output_type -> dx.catalogue.v1.GetItemWithAccessResponse
-	9,  // 12: dx.catalogue.v1.CatalogueService.TransferOwnership:output_type -> dx.catalogue.v1.TransferOwnershipResponse
-	11, // 13: dx.catalogue.v1.CatalogueService.CountUse:output_type -> dx.catalogue.v1.CountUseResponse
-	13, // 14: dx.catalogue.v1.CatalogueService.SelectItemsByActivity:output_type -> dx.catalogue.v1.SelectItemsByActivityResponse
-	9,  // [9:15] is the sub-list for method output_type
-	3,  // [3:9] is the sub-list for method input_type
+	14, // 9: dx.catalogue.v1.CatalogueService.CountItemsInDepartments:input_type -> dx.catalogue.v1.CountItemsInDepartmentsRequest
+	2,  // 10: dx.catalogue.v1.CatalogueService.GetItem:output_type -> dx.catalogue.v1.GetItemResponse
+	4,  // 11: dx.catalogue.v1.CatalogueService.GetItemAccessInfo:output_type -> dx.catalogue.v1.GetItemAccessInfoResponse
+	6,  // 12: dx.catalogue.v1.CatalogueService.GetItemWithAccess:output_type -> dx.catalogue.v1.GetItemWithAccessResponse
+	9,  // 13: dx.catalogue.v1.CatalogueService.TransferOwnership:output_type -> dx.catalogue.v1.TransferOwnershipResponse
+	11, // 14: dx.catalogue.v1.CatalogueService.CountUse:output_type -> dx.catalogue.v1.CountUseResponse
+	13, // 15: dx.catalogue.v1.CatalogueService.SelectItemsByActivity:output_type -> dx.catalogue.v1.SelectItemsByActivityResponse
+	15, // 16: dx.catalogue.v1.CatalogueService.CountItemsInDepartments:output_type -> dx.catalogue.v1.CountItemsInDepartmentsResponse
+	10, // [10:17] is the sub-list for method output_type
+	3,  // [3:10] is the sub-list for method input_type
 	3,  // [3:3] is the sub-list for extension type_name
 	3,  // [3:3] is the sub-list for extension extendee
 	0,  // [0:3] is the sub-list for field type_name
@@ -994,7 +1102,7 @@ func file_dx_catalogue_v1_catalogue_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dx_catalogue_v1_catalogue_proto_rawDesc), len(file_dx_catalogue_v1_catalogue_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   13,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -27,12 +27,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	CatalogueService_GetItem_FullMethodName               = "/dx.catalogue.v1.CatalogueService/GetItem"
-	CatalogueService_GetItemAccessInfo_FullMethodName     = "/dx.catalogue.v1.CatalogueService/GetItemAccessInfo"
-	CatalogueService_GetItemWithAccess_FullMethodName     = "/dx.catalogue.v1.CatalogueService/GetItemWithAccess"
-	CatalogueService_TransferOwnership_FullMethodName     = "/dx.catalogue.v1.CatalogueService/TransferOwnership"
-	CatalogueService_CountUse_FullMethodName              = "/dx.catalogue.v1.CatalogueService/CountUse"
-	CatalogueService_SelectItemsByActivity_FullMethodName = "/dx.catalogue.v1.CatalogueService/SelectItemsByActivity"
+	CatalogueService_GetItem_FullMethodName                 = "/dx.catalogue.v1.CatalogueService/GetItem"
+	CatalogueService_GetItemAccessInfo_FullMethodName       = "/dx.catalogue.v1.CatalogueService/GetItemAccessInfo"
+	CatalogueService_GetItemWithAccess_FullMethodName       = "/dx.catalogue.v1.CatalogueService/GetItemWithAccess"
+	CatalogueService_TransferOwnership_FullMethodName       = "/dx.catalogue.v1.CatalogueService/TransferOwnership"
+	CatalogueService_CountUse_FullMethodName                = "/dx.catalogue.v1.CatalogueService/CountUse"
+	CatalogueService_SelectItemsByActivity_FullMethodName   = "/dx.catalogue.v1.CatalogueService/SelectItemsByActivity"
+	CatalogueService_CountItemsInDepartments_FullMethodName = "/dx.catalogue.v1.CatalogueService/CountItemsInDepartments"
 )
 
 // CatalogueServiceClient is the client API for CatalogueService service.
@@ -99,6 +100,15 @@ type CatalogueServiceClient interface {
 	// Errors: INVALID_ARGUMENT (no ids, or more than 1000), UNAUTHENTICATED,
 	//         PERMISSION_DENIED.
 	SelectItemsByActivity(ctx context.Context, in *SelectItemsByActivityRequest, opts ...grpc.CallOption) (*SelectItemsByActivityResponse, error)
+	// CountItemsInDepartments counts the organisation's items that any of the
+	// departments owns, whatever their status: dx-user-go does not delete a
+	// department that still owns items. An item the organisation itself owns is
+	// in no department. Served only to the workloads the catalogue lists as
+	// activity callers.
+	//
+	// Errors: INVALID_ARGUMENT (no organisation or no departments),
+	//         UNAUTHENTICATED, PERMISSION_DENIED.
+	CountItemsInDepartments(ctx context.Context, in *CountItemsInDepartmentsRequest, opts ...grpc.CallOption) (*CountItemsInDepartmentsResponse, error)
 }
 
 type catalogueServiceClient struct {
@@ -169,6 +179,16 @@ func (c *catalogueServiceClient) SelectItemsByActivity(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *catalogueServiceClient) CountItemsInDepartments(ctx context.Context, in *CountItemsInDepartmentsRequest, opts ...grpc.CallOption) (*CountItemsInDepartmentsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CountItemsInDepartmentsResponse)
+	err := c.cc.Invoke(ctx, CatalogueService_CountItemsInDepartments_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CatalogueServiceServer is the server API for CatalogueService service.
 // All implementations must embed UnimplementedCatalogueServiceServer
 // for forward compatibility.
@@ -233,6 +253,15 @@ type CatalogueServiceServer interface {
 	// Errors: INVALID_ARGUMENT (no ids, or more than 1000), UNAUTHENTICATED,
 	//         PERMISSION_DENIED.
 	SelectItemsByActivity(context.Context, *SelectItemsByActivityRequest) (*SelectItemsByActivityResponse, error)
+	// CountItemsInDepartments counts the organisation's items that any of the
+	// departments owns, whatever their status: dx-user-go does not delete a
+	// department that still owns items. An item the organisation itself owns is
+	// in no department. Served only to the workloads the catalogue lists as
+	// activity callers.
+	//
+	// Errors: INVALID_ARGUMENT (no organisation or no departments),
+	//         UNAUTHENTICATED, PERMISSION_DENIED.
+	CountItemsInDepartments(context.Context, *CountItemsInDepartmentsRequest) (*CountItemsInDepartmentsResponse, error)
 	mustEmbedUnimplementedCatalogueServiceServer()
 }
 
@@ -260,6 +289,9 @@ func (UnimplementedCatalogueServiceServer) CountUse(context.Context, *CountUseRe
 }
 func (UnimplementedCatalogueServiceServer) SelectItemsByActivity(context.Context, *SelectItemsByActivityRequest) (*SelectItemsByActivityResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SelectItemsByActivity not implemented")
+}
+func (UnimplementedCatalogueServiceServer) CountItemsInDepartments(context.Context, *CountItemsInDepartmentsRequest) (*CountItemsInDepartmentsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CountItemsInDepartments not implemented")
 }
 func (UnimplementedCatalogueServiceServer) mustEmbedUnimplementedCatalogueServiceServer() {}
 func (UnimplementedCatalogueServiceServer) testEmbeddedByValue()                          {}
@@ -390,6 +422,24 @@ func _CatalogueService_SelectItemsByActivity_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CatalogueService_CountItemsInDepartments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CountItemsInDepartmentsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CatalogueServiceServer).CountItemsInDepartments(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CatalogueService_CountItemsInDepartments_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CatalogueServiceServer).CountItemsInDepartments(ctx, req.(*CountItemsInDepartmentsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CatalogueService_ServiceDesc is the grpc.ServiceDesc for CatalogueService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -420,6 +470,10 @@ var CatalogueService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SelectItemsByActivity",
 			Handler:    _CatalogueService_SelectItemsByActivity_Handler,
+		},
+		{
+			MethodName: "CountItemsInDepartments",
+			Handler:    _CatalogueService_CountItemsInDepartments_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
